@@ -47,6 +47,12 @@ x-api-env: &api-env
   # Off by default so a demo stack never spends OpenAI credits.
   AI_TAGGING_QUEUE_ENABLED: "false"
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  # Question intelligence (qbank-api decision 0079). The queue runs its hash
+  # tiers with no key; with OPENAI_API_KEY above it also embeds and asks for
+  # verdicts, which spends (about $0.50 to embed the whole seed once). Pass a
+  # short interval to watch it work on a demo stack.
+  QUESTION_INTELLIGENCE_QUEUE_ENABLED: ${QUESTION_INTELLIGENCE_QUEUE_ENABLED:-true}
+  QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS: ${QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS:-}
   # Consumer sign-in. Defaults to the console sender so this stack costs nothing
   # to run, but note NODE_ENV=production above: the console sender withholds the
   # code from the response, so signing in at :8081 means reading it out of
