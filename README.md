@@ -263,7 +263,8 @@ taxonomy change ships as a new version rather than an edit to the old one.
 
 > ⚠ **The question seed is classified, and the classifications are locked to
 > one taxonomy revision** (API commit `36b2fd3`, 21 October 2026). Every
-> question in `pscdatabuilder.questions.json` now carries an AI classification
+> question in the question seed (`questions.bulk.v3.json` since 2026-11-27,
+> `pscdatabuilder.questions.json` before) carries an AI classification
 > made against the bundled taxonomy `2026-10-21-review-4`, pinned by
 > `pscdatabuilder.classification-manifest.json`. Three things follow:
 >
@@ -281,7 +282,7 @@ taxonomy change ships as a new version rather than an edit to the old one.
 >   seed's, including decisions a reviewer made in the admin app. Once reviews
 >   have started on a database, do not re-run the seed against it.
 >
-> The lock covers the question seed, `exam-papers.bulk.v2.json` and
+> The lock covers the question seed, the paper seed (`exam-papers.bulk.v3.json`) and
 > `taxonomy-seed.json` (manifest version 2, API decision 0051). An edit to any
 > of them makes every import refuse with `The seed files changed after the
 > classification manifest was written (...)` until the manifest is re-hashed.
