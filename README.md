@@ -37,6 +37,7 @@ placeholders.
 | `MONGODB_URI`, `JWT_SECRET`, `OPENAI_API_KEY` | `.env` | Real credentials |
 | `MESSAGE_CENTRAL_CUSTOMER_ID`, `MESSAGE_CENTRAL_KEY` | `.env` | Learner sign-in by SMS. The **key is the account password base64-encoded**, not the password |
 | `TELEGRAM_BOT_TOKEN` | `.env`, **optional** | The production Telegram bot's token, from BotFather. Absent or empty, Telegram is off and nothing else changes. See [Switch Telegram on](#switch-telegram-on) |
+| `QUESTION_INTELLIGENCE_QUEUE_ENABLED`, `QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS` | `.env`, **optional** | The question-intelligence queue (qbank-api decisions 0079 and 0086): on by default, every 60 s, free work only (word-for-word matches, repeat figures, option entities), so it calls no model and spends nothing, at most 30 database writes a second. One api container, like the AI tagging queue. Both are commented out in `.env.example` so a deploy never waits on them. Nothing it builds is shown until the `question-intelligence` feature flag is switched on |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
 > default is `console`, which sends no SMS at all, so the key is set to
