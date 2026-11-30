@@ -263,6 +263,15 @@ otherwise. `SEED_TAXONOMY_FORCE=1` adds one deliberately — which is what you
 want after editing `src/taxonomy/data/taxonomy-seed.json` in the API, since a
 taxonomy change ships as a new version rather than an edit to the old one.
 
+> **Question-intelligence results ride the seed too** (qbank-api rebuild
+> Phase 10). When `concepts.bulk.vN.json` and `entities.bulk.vN.json` are in
+> the API image's `data/dumb/` (exported by hand from MongoDB; the collections,
+> filters and fields are in qbank-api `doc/02-modules.md`, SeederModule), the
+> content step restores the concepts, their reviews and the named entities
+> before the questions, overwriting nothing, and prints
+> `Question intelligence: concepts added N of N ...`. No OpenAI spend: what
+> the files hold is never paid for again.
+
 > ⚠ **The question seed is classified, and the classifications are locked to
 > one taxonomy revision** (API commit `36b2fd3`, 21 October 2026). Every
 > question in the question seed (`questions.bulk.v3.json` since 2026-11-27,

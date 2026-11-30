@@ -183,6 +183,18 @@ async function importContent(token) {
       `questions created: ${result.questionsCreated}, changed: ${result.questionsUpdated}, ` +
       `brought back: ${result.questionsRestored}.`,
   )
+  // The exported question-intelligence results (concepts and their reviews,
+  // the named entities), restored before the questions when their files are
+  // in the image's data folder; nothing is overwritten.
+  const qi = result.intelligence
+  if (qi && (qi.conceptsFile || qi.entitiesFile)) {
+    log(
+      `Question intelligence: concepts added ${qi.conceptsAdded} of ${qi.conceptsInFile} ` +
+        `(${qi.conceptsExisting} already there, ${qi.conceptsSkipped} left out, ${qi.reviewsApplied} reviews applied), ` +
+        `entities added ${qi.entitiesAdded} and answered ${qi.entitiesAnswered} of ${qi.entitiesInFile} ` +
+        `(${qi.entitiesKept} kept, ${qi.entitiesSkipped} left out).`,
+    )
+  }
 }
 
 async function main() {
