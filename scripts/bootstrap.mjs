@@ -195,6 +195,15 @@ async function importContent(token) {
         `(${qi.entitiesKept} kept, ${qi.entitiesSkipped} left out).`,
     )
   }
+  // The questions' vectors and the verdicts on pairs (rebuild Phase 17): the
+  // queue matches them and writes their edges once the questions are indexed.
+  if (qi && (qi.vectorsFile || qi.verdictsFile)) {
+    log(
+      `Question intelligence: vectors added ${qi.vectorsAdded} of ${qi.vectorsInFile} ` +
+        `(${qi.vectorsExisting} already there), verdicts added ${qi.verdictsAdded} of ${qi.verdictsInFile} ` +
+        `(${qi.verdictsExisting} already there).`,
+    )
+  }
 }
 
 async function main() {
