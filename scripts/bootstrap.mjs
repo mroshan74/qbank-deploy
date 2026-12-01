@@ -204,6 +204,15 @@ async function importContent(token) {
         `(${qi.verdictsExisting} already there).`,
     )
   }
+  // Explanations and the independent answers (rebuild Phase 19): the queue
+  // writes the accepted explanations onto their questions.
+  if (qi && (qi.explanationsFile || qi.answerChecksFile)) {
+    log(
+      `Question intelligence: explanations added ${qi.explanationsAdded} of ${qi.explanationsInFile} ` +
+        `(${qi.explanationsExisting} already there), independent answers added ${qi.answerChecksAdded} of ${qi.answerChecksInFile} ` +
+        `(${qi.answerChecksExisting} already there).`,
+    )
+  }
 }
 
 async function main() {
