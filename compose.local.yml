@@ -151,6 +151,8 @@ services:
       - ai_tagging_jobs:/app/data/jobs/ai-tagging
       # As on the server: premium emoji files survive a rebuild (0076).
       - telegram_emoji_cache:/app/data/telegram-emoji
+      # As on the server: learners' Telegram pictures survive a rebuild (0087).
+      - telegram_avatar_cache:/app/data/telegram-avatars
     # Same probes as compose.prod.yml — this stack only earns its keep if a
     # healthcheck that would fail on the server fails here first.
     healthcheck:
@@ -266,3 +268,4 @@ volumes:
   mongo_data:
   ai_tagging_jobs:
   telegram_emoji_cache:
+  telegram_avatar_cache:

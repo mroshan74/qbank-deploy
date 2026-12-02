@@ -44,6 +44,12 @@ services:
       # preview (qbank-api decision 0076). On a volume so a deploy does not
       # empty it; 50 MB at most, the API keeps it in bounds itself.
       - telegram_emoji_cache:/app/data/telegram-emoji
+      # Learners' Telegram pictures the API fetches and serves itself
+      # (qbank-api decision 0087), because some networks do not reach
+      # Telegram from the learner's side. On a volume so a deploy does not
+      # empty it; 200 MB at most, the API keeps it in bounds, and a dropped
+      # volume refills itself picture by picture.
+      - telegram_avatar_cache:/app/data/telegram-avatars
     healthcheck:
       # readyz, not healthz: a process that is up but cannot reach Mongo is not
       # a deploy that worked. Alpine ships BusyBox wget, which exits non-zero on
@@ -240,6 +246,8 @@ volumes:
     name: qbank-ai-tagging-jobs
   telegram_emoji_cache:
     name: qbank-telegram-emoji
+  telegram_avatar_cache:
+    name: qbank-telegram-avatars
 
 networks:
   # Created and owned by the Traefik stack (compose.traefik.yml), which must

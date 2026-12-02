@@ -770,6 +770,13 @@ channel. Two things on the server side:
   past that. Deleting the volume is harmless: each emoji is fetched from
   Telegram again the first time it is previewed. `TELEGRAM_EMOJI_CACHE_DIR`
   (optional, `.env.example`) moves the folder; change it only with the mount.
+- **Learners' Telegram pictures** are kept on the `qbank-telegram-avatars` volume,
+  mounted at `/app/data/telegram-avatars` in the api container (qbank-api decision
+  0087): the API fetches each picture from Telegram once and serves it from
+  `GET /api/papers/avatars/:token`, because some learners' networks do not reach
+  Telegram. 200 MB at most, oldest out first. The volume may be dropped at any time;
+  the API fetches a picture again the first time it is asked for.
+  `TELEGRAM_AVATAR_CACHE_DIR` moves the folder; change it only with the mount.
 
 For the bot to put a forwarded post's View in App and View in Web buttons
 back, an organization gives the bot **Edit messages of others** in its
