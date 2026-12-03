@@ -52,6 +52,10 @@ x-api-env: &api-env
   # on a demo stack.
   QUESTION_INTELLIGENCE_QUEUE_ENABLED: ${QUESTION_INTELLIGENCE_QUEUE_ENABLED:-true}
   QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS: ${QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS:-}
+  # Whether the checked rule accepts explanations by itself (rebuild Phase
+  # 19). Off unless passed; the owner switched it on for the full run (Phase
+  # 22a). An accepted explanation is written onto its question.
+  QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT: ${QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT:-}
   # Optional, local only: cap the API's heap to rehearse a smaller server, for
   # example NODE_OPTIONS=--max-old-space-size=400. Unset, Node picks its own.
   NODE_OPTIONS: ${NODE_OPTIONS:-}

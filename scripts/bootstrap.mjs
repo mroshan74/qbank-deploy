@@ -213,6 +213,14 @@ async function importContent(token) {
         `(${qi.answerChecksExisting} already there).`,
     )
   }
+  // The matches a person confirmed or rejected (rebuild Phase 22a): the
+  // queue keeps their reviews when it writes the edges again.
+  if (qi && qi.relationReviewsFile) {
+    log(
+      `Question intelligence: reviewed matches added ${qi.relationReviewsAdded} of ${qi.relationReviewsInFile}, ` +
+        `${qi.relationReviewsApplied} reviews applied (${qi.relationReviewsKept} kept as reviewed here).`,
+    )
+  }
 }
 
 async function main() {
