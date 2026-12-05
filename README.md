@@ -37,6 +37,12 @@ placeholders.
 | `MONGODB_URI`, `JWT_SECRET`, `OPENAI_API_KEY` | `.env` | Real credentials |
 | `MESSAGE_CENTRAL_CUSTOMER_ID`, `MESSAGE_CENTRAL_KEY` | `.env` | Learner sign-in by SMS. The **key is the account password base64-encoded**, not the password |
 | `TELEGRAM_BOT_TOKEN` | `.env`, **optional** | The production Telegram bot's token, from BotFather. Absent or empty, Telegram is off and nothing else changes. See [Switch Telegram on](#switch-telegram-on) |
+| `QUESTION_INTELLIGENCE_QUEUE_ENABLED`, `QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS` | `.env`, **optional** | The question-intelligence queue (qbank-api decisions 0079 and 0086): on by default, every 60 s, free work only (word-for-word matches, repeat figures, option entities), so it calls no model and spends nothing, at most 30 database writes a second. One api container, like the AI tagging queue. Both are commented out in `.env.example` so a deploy never waits on them. Nothing it builds is shown until the `question-intelligence` feature flag is switched on. The queue also rebuilds the pattern snapshots in a quiet tick (at most every 10 minutes, only when previous-year questions changed); that holds a few hundred MB while it runs, then lets it go (351 MiB at the peak with the heap capped at 400 MB, 2026-11-29). On the local stack only, `NODE_OPTIONS` passes through to the API to rehearse a smaller box (`NODE_OPTIONS=--max-old-space-size=400`) |
+| `QUESTION_INTELLIGENCE_EMBED_MODEL` | `.env`, **optional** | The embed stage's default preset (qbank-api rebuild Phase 17), by preset id (`embed-large-256`, `embed-small-256`) or model name. Unset, `text-embedding-3-large` cut to 256 numbers. It also decides which stored vectors the queue matches against, so change it only with a full embed run. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
+| `QUESTION_INTELLIGENCE_EXPLAIN_MODEL` | `.env`, **optional** | The explanations stage's default preset (rebuild Phase 19), by preset id (`explain-luna`, `explain-terra-first`, `explain-luna-web`) or model. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
+| `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT` | `.env`, **optional** | `true` lets the checked rule accept explanations by itself (rebuild Phase 19). Off unless set; switch it on only after the owner's calibration sample has passed (it passed; the owner switched it on for the full run in rebuild Phase 22a). An accepted explanation is written onto its question. Commented out in `.env.example`; `compose.local.yml` passes it through from the shell or a `.env` beside it |
+| `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
+| `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-mini`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
 > default is `console`, which sends no SMS at all, so the key is set to
@@ -260,6 +266,15 @@ list, reporting `Taxonomy already seeded: N version(s), active vN. Skipped.`
 otherwise. `SEED_TAXONOMY_FORCE=1` adds one deliberately — which is what you
 want after editing `src/taxonomy/data/taxonomy-seed.json` in the API, since a
 taxonomy change ships as a new version rather than an edit to the old one.
+
+> **Question-intelligence results ride the seed too** (qbank-api rebuild
+> Phase 10). When `concepts.bulk.vN.json` and `entities.bulk.vN.json` are in
+> the API image's `data/dumb/` (exported by hand from MongoDB; the collections,
+> filters and fields are in qbank-api `doc/02-modules.md`, SeederModule), the
+> content step restores the concepts, their reviews and the named entities
+> before the questions, overwriting nothing, and prints
+> `Question intelligence: concepts added N of N ...`. No OpenAI spend: what
+> the files hold is never paid for again.
 
 > ⚠ **The question seed is classified, and the classifications are locked to
 > one taxonomy revision** (API commit `36b2fd3`, 21 October 2026). Every
@@ -650,8 +665,8 @@ Feature flags are platform-wide on/off switches inside the API
 compose change, no `.env` key, no redeploy. The flags live in the API's
 database, and every app reads them over its own `/api` proxy.
 
-- **Where.** The admin app, signed in as the superadmin: **Manage > Feature
-  flags**. One row per flag with its description, which apps read it and what
+- **Where.** The admin app, signed in as the superadmin: **Settings >
+  Platform > Feature flags** (Manage > Feature flags before 2026-11-26). One row per flag with its description, which apps read it and what
   it ships as; a switch; and Reset, back to the shipped default.
 - **How long it takes.** Every open tab of every app asks again once a minute
   and when it comes back to the front, so a flip reaches everyone within about
@@ -683,6 +698,186 @@ body and the same `ETag`, because all three proxy to the one API; a different
 `ETag` on one host means that host's `/api` is reaching a different API, which
 is a deploy fault. A flag still reading as its shipped value a minute after a
 flip means the page's write did not land: check `docker logs qbank-api`.
+
+## Switch question intelligence on
+
+Question intelligence (`qbank-api` decisions 0079 and 0086; the workspace
+root's `docs/roadmaps/question-intelligence-rebuild.md`) is the back office's
+**Intelligence** menu in the admin: Overview, Runs, Patterns, Knowledge graph,
+Concepts and Explanations, plus Asked before and the Related tab on a
+question. Explanations a person or the checked rule accepted are written onto
+their questions, so they also show in the learner app's quiz review. The
+writer app shows none of it, and nothing else reaches the learner app.
+
+**The first deploy, in order:**
+
+1. **`.env` keys.** None is required. The queue is on by default
+   (`QUESTION_INTELLIGENCE_QUEUE_ENABLED`, every 60 s,
+   `QUESTION_INTELLIGENCE_QUEUE_INTERVAL_MS`); it does free work only and
+   needs no key. `OPENAI_API_KEY`, already set for AI tagging, is what lets a
+   superadmin start a **paid run** from Intelligence › Runs; nothing spends on
+   its own. The model keys (`QUESTION_INTELLIGENCE_CONCEPT_MODEL`, `_EMBED_`,
+   `_VERDICT_`, `_EXPLAIN_MODEL`) are read only when a run names no preset.
+   `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT=true` lets the checked rule accept
+   explanations from a run on this server; the restored ones below were
+   accepted on the owner's machine and are written onto their questions
+   either way. Every key is described in the table at the top of this file
+   and commented out in `.env.example`.
+2. **Deploy the API, then the admin.** The admin's Intelligence screens need
+   the API's routes and the run enums on `/api/config`. The writer needs no
+   deploy for this feature (its only change is its drift manifest) and the
+   learner app needs none.
+3. **The seed restores the paid results.** The api image carries the bundle in
+   `data/dumb/` beside the question seed: concepts, the named options, every
+   question's vector, the model verdicts, explanations, independent answers and
+   the matches a person confirmed or rejected. The seed step of
+   [Bootstrap a fresh database](#bootstrap-a-fresh-database) puts them back,
+   fills in what is missing and never overwrites; it prints a `Question
+   intelligence:` line per file. A database that is not rebuilt gets them from
+   the same seed step, which is safe to re-run.
+4. **The queue indexes the bank.** On its first start the queue works through
+   every published question: fingerprints, word-for-word matches, the option
+   entities, then the restored vectors and verdicts as matches, the accepted
+   explanations onto their questions, and last the pattern snapshots and the
+   knowledge map. It writes at most 30 times a second, so about an hour for
+   today's bank (measured 64 minutes locally). Watch `ops.questionIntelligence`
+   on `GET /api/health/load` (superadmin): `pending` falls to 0. Nothing has
+   to be started by hand.
+5. **Switch the flag on.** `question-intelligence` ships **off**. Once
+   `pending` is 0, switch it on at Settings › Platform › Feature flags (see
+   [Switch a feature on or off](#switch-a-feature-on-or-off)). Off, every
+   Intelligence screen is hidden and its routes answer `404`; the queue keeps
+   working either way.
+
+**Memory.** One api container, as for AI tagging: the queue holds an
+in-process lock. A full snapshot rebuild peaked at 351 MiB with the heap capped
+at 400 MB (`NODE_OPTIONS=--max-old-space-size=400`, rebuild Phase 6), and the
+vector matrix is held only while there are matches to make. **The seed's
+restore needs more:** it reads each bundle file whole, so restoring bundle v2
+peaked at 1,354 MiB uncapped and 895 MiB with the heap at 1,048 MB (Node's
+default on a 2 GB host), and dies under a 400 MB cap (2026-12-05). Never cap
+the API's heap below about 1 GB while it seeds; qbank-api
+`doc/to-dos/seed-restore-memory.md` has the fix's options.
+
+**Database size.** Rebuilt from bundle v2 with every result (2026-12-05), the
+database holds about 232 MB of data and 27 MB of indexes (about 102 MB
+stored), about half the free Atlas plan's 512 MB. The largest are the
+questions (74 MB), explanations (48 MB) and entities (40 MB). A local stack
+with the run history restored has another 178 MB in `intelligence_run_items`,
+which production never has.
+
+### Rebuild question intelligence from scratch
+
+The section above restores the paid results from the bundle, so a rebuilt
+database costs nothing. This is what to do when there is **no bundle to
+restore**, or a change makes it stale (the table at the end): a database seeded
+with questions and exam papers only, every result made again, then exported as
+a new bundle. It is usually done on the local stack
+([Run it locally](#run-it-locally)) and the bundle shipped in the api image; a
+server works the same way.
+
+**Two kinds of work.** *Free* work is the queue's: it starts by itself, calls no
+model and reads only the questions. *Paid* work is a **run** a superadmin starts
+from Intelligence › Runs, one or more stages, each priced in a preview before
+anything is sent. Every result is stored with its prompt version and a hash of
+its input, and a run skips whatever already has a result for both, so nothing is
+paid for twice; that is also why a restored bundle costs nothing.
+
+**The order, and why:**
+
+0. **Deploy and seed** (free). Deploy the API, then the admin, and run the seed
+   step of [Bootstrap a fresh database](#bootstrap-a-fresh-database). Leave the
+   `question-intelligence` flag off.
+1. **The queue indexes the bank** (free, about an hour). In order: a
+   fingerprint for every question; word-for-word matches (the same question,
+   the same question with other options, the same question with another
+   answer); Asked before from word-for-word repeats only; the **option
+   entities** (each answer option, normalised, which the facts are built from);
+   the pattern snapshots per exam level (the forecast and each list's track
+   record) and each customer's view against them; and the knowledge map, one
+   node a spelling until there are concepts. Wait until `pending` is 0 on
+   `GET /api/health/load` before any paid run: the concepts run is made of the
+   entities this step writes.
+2. **Concepts** (paid; after step 1). One model call an option entity of the
+   previous-year papers names the thing it refers to: "Thiruvananthapuram",
+   "Trivandrum" and "TVM" become one concept, and a word that means different
+   things in different subjects gets one concept a meaning. It feeds the
+   Knowledge graph (nodes by meaning, not spelling), the concept forecast on
+   Patterns, the Concepts page where a person confirms or rejects, and the
+   Facts an explanation's notes link to. The snapshots and the map rebuild by
+   themselves once concepts change.
+3. **Embed and verdict**, one run with both stages (paid; needs only step 1, so
+   it may run alongside step 2). *Embed* turns every published question, an
+   organization's own included, into 256 numbers; they are compared in memory
+   for free, and a pair from 0.80 with the same answer and the same figures
+   becomes a match at once. *Verdict* has a model read the pairs the rule could
+   not settle (from 0.75) and say whether they ask the same fact; it reads
+   embed's stored vectors, so it comes after embed in the same run or later on
+   its own. It feeds Asked before (same-fact repeats now count too) and the
+   question drawer's Related tab.
+4. **Independent answers and explanations**, one run with both stages, in that
+   order (paid; **after step 2**). *Independent answer* puts each
+   previous-year question to a model that is not told the key: it is the
+   explanation rule's gate, and it flags a key that may be wrong. *Explain*
+   writes a teaching note a previous-year question (why the answer is right, a
+   note per option or statement, one fact). With
+   `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT=true` the rule accepts a note
+   whose checks pass and whose independent answer agrees with the key, writes
+   it onto the question (so the learner app's quiz review shows it) and puts
+   2% aside for a person to check. A note links to concepts only when it is
+   written, so explanations made before concepts never get their Facts.
+5. **People review** (free): the Concepts page, the Related tab's matches and
+   the explanations put aside on the Explanations page. A rejection is kept,
+   and a rejected concept or match is never proposed again.
+6. **Export the bundle** with the commands in `qbank-api/doc/02-modules.md`
+   ("Question-intelligence results are seeded too"), raise each file's
+   version and its `SEED_*_FILE` constant, and check it on a freshly reseeded
+   stack: every paid stage's preview must find nothing to send.
+
+```
+questions ─► [1 queue, free] ─► option entities ─► [2 concepts] ─┬─► map, concept forecast, Concepts page
+     │                                                            └─► [4 answer check ─► explain] ─► notes on questions
+     └──────► [3 embed ─► verdict] ─► same-fact matches ─► Asked before, Related tab
+```
+
+Before each paid stage's full run, run its priced sample on a few hundred
+units and read the answers; a full run waits for that and the owner's yes.
+
+**Cost and time for today's bank** (about 14,900 questions, 2026-12; GPT-6
+Luna first, GPT-6.1 Terra as the second try where an answer fails the checks in
+code; `text-embedding-3-large` for embed):
+
+| Run | Units | Batch | Queue |
+|---|---|---|---|
+| Concepts | 29,278 option entities | $1.59 (estimate) | $3.19 (estimate) |
+| Embed | 14,858 questions | $0.21 (paid) | about $0.45 |
+| Verdict | 3,146 pairs (from embed) | $0.40 (paid, second tries included) | about $0.80 |
+| Independent answers and explanations | the previous-year questions | $2.87 (estimate) | $5.74 (estimate) |
+| **Total** | | **about $5** | **about $10** |
+
+Add $1 to $2 for the samples (rebuild Phase 19's were $1.17). It grows roughly
+in step with the bank. **Batch** is half the price but slow: OpenAI promises
+only within 24 hours, the concept parts of December 2026 took 21 to 23 hours
+each, and only two parts (5,000 requests each, 10,000 for independent answers)
+are out at once across every run, so a whole rebuild in Batch takes three to
+five days. **Queue** calls the model directly, four calls at a time, and takes
+hours. A Batch run's unsent work can be moved to Queue mid-run the way Retry in
+Queue does it, by setting the run's pending items to Queue mode
+(rebuild Phase 22a did this for concepts).
+
+**When a paid rebuild is needed.** A rebuilt database never needs one: the
+bundle restores it. What makes results stale:
+
+| Change | What runs again |
+|---|---|
+| New or edited questions | Only those questions (their input hash changes): a small run, nothing from scratch. |
+| A stage's prompt version (`qi-concept-v4` to v5, for example) | That whole stage; a new concepts prompt also means explanations again if their Facts should follow. |
+| The embedding model or its size | Embed, then verdict. |
+| `NORM_VERSION` (how option text is normalised) | The entities change, so concepts, then explanations for their Facts. |
+| Code that touches neither prompts nor normalisation | Nothing. |
+
+So a breaking change reruns its own stage and what sits after it in the
+diagram, and ends with step 6: a new bundle version.
 
 ## Switch Telegram on
 

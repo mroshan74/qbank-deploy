@@ -183,6 +183,44 @@ async function importContent(token) {
       `questions created: ${result.questionsCreated}, changed: ${result.questionsUpdated}, ` +
       `brought back: ${result.questionsRestored}.`,
   )
+  // The exported question-intelligence results (concepts and their reviews,
+  // the named entities), restored before the questions when their files are
+  // in the image's data folder; nothing is overwritten.
+  const qi = result.intelligence
+  if (qi && (qi.conceptsFile || qi.entitiesFile)) {
+    log(
+      `Question intelligence: concepts added ${qi.conceptsAdded} of ${qi.conceptsInFile} ` +
+        `(${qi.conceptsExisting} already there, ${qi.conceptsSkipped} left out, ${qi.reviewsApplied} reviews applied), ` +
+        `entities added ${qi.entitiesAdded} and answered ${qi.entitiesAnswered} of ${qi.entitiesInFile} ` +
+        `(${qi.entitiesKept} kept, ${qi.entitiesSkipped} left out).`,
+    )
+  }
+  // The questions' vectors and the verdicts on pairs (rebuild Phase 17): the
+  // queue matches them and writes their edges once the questions are indexed.
+  if (qi && (qi.vectorsFile || qi.verdictsFile)) {
+    log(
+      `Question intelligence: vectors added ${qi.vectorsAdded} of ${qi.vectorsInFile} ` +
+        `(${qi.vectorsExisting} already there), verdicts added ${qi.verdictsAdded} of ${qi.verdictsInFile} ` +
+        `(${qi.verdictsExisting} already there).`,
+    )
+  }
+  // Explanations and the independent answers (rebuild Phase 19): the queue
+  // writes the accepted explanations onto their questions.
+  if (qi && (qi.explanationsFile || qi.answerChecksFile)) {
+    log(
+      `Question intelligence: explanations added ${qi.explanationsAdded} of ${qi.explanationsInFile} ` +
+        `(${qi.explanationsExisting} already there), independent answers added ${qi.answerChecksAdded} of ${qi.answerChecksInFile} ` +
+        `(${qi.answerChecksExisting} already there).`,
+    )
+  }
+  // The matches a person confirmed or rejected (rebuild Phase 22a): the
+  // queue keeps their reviews when it writes the edges again.
+  if (qi && qi.relationReviewsFile) {
+    log(
+      `Question intelligence: reviewed matches added ${qi.relationReviewsAdded} of ${qi.relationReviewsInFile}, ` +
+        `${qi.relationReviewsApplied} reviews applied (${qi.relationReviewsKept} kept as reviewed here).`,
+    )
+  }
 }
 
 async function main() {

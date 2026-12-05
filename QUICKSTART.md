@@ -191,6 +191,15 @@ docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/audit-
 docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/audit-paper-lifecycle.js --apply
 ```
 
+### The question intelligence build (once, when it first goes out)
+
+Deploy the API, then the admin; the writer and the learner need nothing. The seed step from §3 restores the paid results (one `Question intelligence:` line per file). Then wait for the queue to index the bank (about an hour) and switch `question-intelligence` on at Settings > Platform > Feature flags. Order and reasons: README, "Switch question intelligence on".
+
+```bash
+# the queue's backlog, superadmin token; done when pending is 0
+curl -s -H "Authorization: Bearer <token>" "https://<ADMIN_HOST>/api/health/load" | grep -o '"questionIntelligence":{[^}]*}'
+```
+
 ### The decision 0046 build (7th level)
 
 The decision 0046 build adds `7th_level` and re-levels thirteen Last Grade Servants papers in the seed file, so re-run the seed step from §3 (it is idempotent) after the api is up. Then deploy the learner app and the admin app, in that order: both pin `examLevels` in their drift checks. There is no index or label migration: the database is seeded fresh, and the API ships the taxonomy it seeds.
