@@ -752,10 +752,19 @@ writer app shows none of it, and nothing else reaches the learner app.
 **Memory.** One api container, as for AI tagging: the queue holds an
 in-process lock. A full snapshot rebuild peaked at 351 MiB with the heap capped
 at 400 MB (`NODE_OPTIONS=--max-old-space-size=400`, rebuild Phase 6), and the
-vector matrix is held only while there are matches to make.
+vector matrix is held only while there are matches to make. **The seed's
+restore needs more:** it reads each bundle file whole, so restoring bundle v2
+peaked at 1,354 MiB uncapped and 895 MiB with the heap at 1,048 MB (Node's
+default on a 2 GB host), and dies under a 400 MB cap (2026-12-05). Never cap
+the API's heap below about 1 GB while it seeds; qbank-api
+`doc/to-dos/seed-restore-memory.md` has the fix's options.
 
-**Database size.** The stack's whole database, every result included, is about
-119 MB of data (53 MB stored), inside the free Atlas plan's 512 MB.
+**Database size.** Rebuilt from bundle v2 with every result (2026-12-05), the
+database holds about 232 MB of data and 27 MB of indexes (about 102 MB
+stored), about half the free Atlas plan's 512 MB. The largest are the
+questions (74 MB), explanations (48 MB) and entities (40 MB). A local stack
+with the run history restored has another 178 MB in `intelligence_run_items`,
+which production never has.
 
 ### Rebuild question intelligence from scratch
 
