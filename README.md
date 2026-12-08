@@ -919,10 +919,11 @@ it is; the admin's nginx takes a request of up to 5 MB, the dialog's limit.
 with the API's heap capped at 400 MB (Phase 5, 2026-12-08; the table is in
 `qbank-api/doc/roadmaps/pdf-question-import.md`): the peak is the **upload's
 render**, not the reading. Parsing and cropping a 40-page paper took 9.5 s and
-14.5 s of CPU across threads, and the api process's memory high-water mark
-rose to **647 MiB** over three uploads (two page bitmaps and pdf.js's native
-memory, outside the 400 MB heap); a reading then holds under 300 MiB for about
-two minutes, mostly waiting on the model (four questions in flight). Today's
+14.5 s of CPU across threads (a denser 25-page paper 17 s and 31 s), and the
+api process's memory high-water mark rose to **875 MiB** over fourteen uploads
+in one container's life (two page bitmaps and pdf.js's native memory, outside
+the 400 MB heap; 647 MiB after three); a reading then holds under 320 MiB for
+two to four minutes, mostly waiting on the model (four questions in flight). Today's
 box is 2 cores and 2 GB shared with the four frontends and Traefik, and the
 API's other peak, the question-intelligence seed restore, already needs about
 1 GB. Give the box 4 GB, or move the API to its own, then:
