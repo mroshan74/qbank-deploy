@@ -50,6 +50,13 @@ services:
       # empty it; 200 MB at most, the API keeps it in bounds, and a dropped
       # volume refills itself picture by picture.
       - telegram_avatar_cache:/app/data/telegram-avatars
+      # Each PDF import's file and the picture cut of every question (qbank-api
+      # decision 0088): what a reviewer reads a draft against, so a deploy must
+      # not drop them while an import is open. The API removes an import's
+      # files 30 days after it closes, so the volume stays small (about 5 MB a
+      # paper). Behind the `pdf-question-import` flag, which stays off on the
+      # server: the folder is empty here until the owner switches it on.
+      - pdf_import_jobs:/app/data/jobs/pdf-import
     healthcheck:
       # readyz, not healthz: a process that is up but cannot reach Mongo is not
       # a deploy that worked. Alpine ships BusyBox wget, which exits non-zero on
@@ -248,6 +255,8 @@ volumes:
     name: qbank-telegram-emoji
   telegram_avatar_cache:
     name: qbank-telegram-avatars
+  pdf_import_jobs:
+    name: qbank-pdf-import
 
 networks:
   # Created and owned by the Traefik stack (compose.traefik.yml), which must

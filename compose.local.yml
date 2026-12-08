@@ -165,6 +165,10 @@ services:
       - telegram_emoji_cache:/app/data/telegram-emoji
       # As on the server: learners' Telegram pictures survive a rebuild (0087).
       - telegram_avatar_cache:/app/data/telegram-avatars
+      # As on the server: a PDF import's file and crops survive a rebuild
+      # (0088); without it the api image's rebuild dropped every open
+      # import's pictures (the admin's Phase 4 walk, 2026-12-08).
+      - pdf_import_jobs:/app/data/jobs/pdf-import
     # Same probes as compose.prod.yml — this stack only earns its keep if a
     # healthcheck that would fail on the server fails here first.
     healthcheck:
@@ -281,3 +285,4 @@ volumes:
   ai_tagging_jobs:
   telegram_emoji_cache:
   telegram_avatar_cache:
+  pdf_import_jobs:

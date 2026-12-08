@@ -42,6 +42,7 @@ placeholders.
 | `QUESTION_INTELLIGENCE_EXPLAIN_MODEL` | `.env`, **optional** | The explanations stage's default preset (rebuild Phase 19), by preset id (`explain-luna`, `explain-terra-first`, `explain-luna-web`) or model. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 | `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT` | `.env`, **optional** | `true` lets the checked rule accept explanations by itself (rebuild Phase 19). Off unless set; switch it on only after the owner's calibration sample has passed (it passed; the owner switched it on for the full run in rebuild Phase 22a). An accepted explanation is written onto its question. Commented out in `.env.example`; `compose.local.yml` passes it through from the shell or a `.env` beside it |
 | `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
+| `PDF_IMPORT_QUEUE_ENABLED`, `PDF_IMPORT_QUEUE_INTERVAL_MS`, `PDF_IMPORT_MODEL`, `PDF_IMPORT_DIR` | `.env`, **optional** | The PDF question import (qbank-api decision 0088; the PDF extractor in the admin): the worker that reads a started import's questions with the model (on by default, every 5 s, one import a tick with a five-minute lease, four questions at a time; an in-process lock, so one api container), the default model preset (`terra`, the default; `luna`; `stand-in`, no model) and where an import's PDF and crops are kept (`data/jobs/pdf-import`, on the `qbank-pdf-import` volume). A real preset needs `OPENAI_API_KEY`, and Start refuses without it; nothing spends on its own. All four commented out in `.env.example`. **Behind the `pdf-question-import` flag, which ships off and stays off here** until the box is scaled: see [Switch the PDF extractor on](#switch-the-pdf-extractor-on) |
 | `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-mini`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
@@ -173,7 +174,20 @@ the workspace roadmap `docs/roadmaps/qfoundry-brand-and-hostnames.md`.
 
 **Premium emoji files** (qbank-api decision 0076) are on a named volume here
 too, `telegram_emoji_cache`, so the admin's preview does not fetch them again
-after every `--build`.
+after every `--build`. So are **PDF imports' files and crops** (decision 0088),
+`pdf_import_jobs`: before it, an api rebuild dropped the pictures of every open
+import, and the reviewer saw drafts with nothing to read them against.
+
+**The PDF extractor runs here, not on the server.** Its flag
+`pdf-question-import` ships off and the seed puts every flag at its default,
+so after the seed switch it on at Settings › Platform › Feature flags as the
+superadmin; the menu appears for the vendor's staff with `question:import`.
+A real reading needs `OPENAI_API_KEY` in the api container (from
+`qbank-api/.env.local`, passed at `up`, never typed into this repo's `.env`);
+the superadmin's stand-in model reads from the text layer for nothing. To
+rehearse the server's memory, cap the heap: `NODE_OPTIONS=--max-old-space-size=400`.
+Accepted drafts reach the server through the `data/dumb/` seed export, never a
+direct write (0088, D10).
 
 **Telegram is off here by default.** The api container gets `TELEGRAM_BOT_TOKEN`
 empty, which leaves the API's Telegram module inert (`/api/telegram/*` answers
@@ -584,7 +598,9 @@ build and the version reported by `GET /api/readyz` and in the admin sidebar goe
 stale.
 
 > ⚠ **Never add `-v` to that `down`.** It deletes the `ai_tagging_jobs` volume,
-> and OpenAI batch jobs run for minutes to 24 hours with their artefacts on it.
+> and OpenAI batch jobs run for minutes to 24 hours with their artefacts on it;
+> and the `qbank-pdf-import` volume, with the file and pictures of every open
+> PDF import (qbank-api decision 0088), which a reviewer still has to read.
 > It is also **not** a way to reset the database: that is MongoDB Atlas, which no
 > compose command here touches.
 
@@ -878,6 +894,53 @@ bundle restores it. What makes results stale:
 
 So a breaking change reruns its own stage and what sits after it in the
 diagram, and ends with step 6: a new bundle version.
+
+## Switch the PDF extractor on
+
+The PDF question import (`qbank-api` decision 0088; `qbank-api/doc/roadmaps/pdf-question-import.md`)
+is the admin's **PDF extractor** menu: an annotated previous-year exam PDF
+uploaded by the vendor's staff, parsed and priced on upload, read by GPT-6.1
+Terra once a person presses Start, and reviewed a question at a time into
+draft questions on a draft original paper. **It ships off and stays off on
+this server** (the `pdf-question-import` flag, `defaultValue: false`): imports
+run on the owner's PC against the local stack, and the accepted questions
+reach this server the way every question does, through the `data/dumb/` seed
+export on the next deploy. With the flag off nothing here renders a page or
+calls a model, the admin shows no menu, and the routes answer `404`.
+
+**What this server already carries** (so a deploy needs nothing): the code and
+the worker (idle while no import is started), the `qbank-pdf-import` volume for
+an import's file and crops (empty here), and the four `PDF_IMPORT_*` keys,
+optional and commented out. The canvas package the renderer uses
+(`@napi-rs/canvas`) ships a musl build and runs on the `node:22-alpine` image as
+it is; the admin's nginx takes a request of up to 5 MB, the dialog's limit.
+
+**Before switching it on here, scale the box.** Measured on the local stack
+with the API's heap capped at 400 MB (Phase 5, 2026-12-08; the table is in
+`qbank-api/doc/roadmaps/pdf-question-import.md`): the peak is the **upload's
+render**, not the reading. Parsing and cropping a 40-page paper took 9.5 s and
+14.5 s of CPU across threads, and the api process's memory high-water mark
+rose to **647 MiB** over three uploads (two page bitmaps and pdf.js's native
+memory, outside the 400 MB heap); a reading then holds under 300 MiB for about
+two minutes, mostly waiting on the model (four questions in flight). Today's
+box is 2 cores and 2 GB shared with the four frontends and Traefik, and the
+API's other peak, the question-intelligence seed restore, already needs about
+1 GB. Give the box 4 GB, or move the API to its own, then:
+
+1. **`.env` keys.** None is required; `OPENAI_API_KEY` is already set for AI
+   tagging and is what a real reading uses. Uncomment a `PDF_IMPORT_*` key only
+   to change a default.
+2. **Deploy the API, then the admin** (the usual order; nothing else changes).
+3. **Switch the flag on** at Settings › Platform › Feature flags (see
+   [Switch a feature on or off](#switch-a-feature-on-or-off)). The menu
+   appears for the vendor's staff with `question:import` (the `admin` role's
+   default and the superadmin).
+4. **Watch the first import** on `GET /api/health/load` (superadmin) and
+   `docker stats`: the container's memory while it reads, and the worker's
+   state on PDF extractor › Overview (the queue pill).
+
+Switching the flag off again hides the menu and refuses the routes at once;
+open imports keep their rows and files for the 30 days.
 
 ## Switch Telegram on
 
@@ -1510,7 +1573,8 @@ footer. `GET /api/readyz` also returns the API's `buildId`.
 ## Known constraints
 
 - **Run exactly one `api` container.** The AI-tagging queue worker holds an
-  in-process lock; a second replica would double-process the queue. Scaling
+  in-process lock, as do the question-intelligence queue and the PDF import's
+  worker; a second replica would double-process the queue. Scaling
   needs a distributed lock (a Mongo lease document) first. The feature flags
   assume one container too: a flip from the admin page is applied at once
   only in the process that took the write, and another replica would follow
