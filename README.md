@@ -184,7 +184,8 @@ so after the seed switch it on at Settings › Platform › Feature flags as the
 superadmin; the menu appears for the vendor's staff with `question:import`.
 A real reading needs `OPENAI_API_KEY` in the api container (from
 `qbank-api/.env.local`, passed at `up`, never typed into this repo's `.env`);
-the superadmin's stand-in model reads from the text layer for nothing. To
+every preset calls a model, so a reading always spends (the stand-in that
+read from the text layer for nothing was retired on 2026-12-09). To
 rehearse the server's memory, cap the heap: `NODE_OPTIONS=--max-old-space-size=400`.
 Accepted drafts reach the server through the `data/dumb/` seed export, never a
 direct write (0088, D10).
