@@ -44,8 +44,10 @@ x-api-env: &api-env
   BUILD_ID: ${BUILD_VERSION:-local}
   # Kept on locally — it is the quickest way to poke at the API by hand.
   SWAGGER_ENABLED: "true"
-  # Off by default so a demo stack never spends OpenAI credits.
-  AI_TAGGING_QUEUE_ENABLED: "false"
+  # Off unless passed at `up` (README, "Run it locally"), so a demo stack
+  # never spends OpenAI credits. With it on and OPENAI_API_KEY passed too, a
+  # classifier run started on this stack is real and paid.
+  AI_TAGGING_QUEUE_ENABLED: ${AI_TAGGING_QUEUE_ENABLED:-false}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   # Question intelligence (qbank-api decisions 0079 and 0086). The queue does
   # free work only and spends nothing. Pass a short interval to watch it work

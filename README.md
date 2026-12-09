@@ -43,7 +43,7 @@ placeholders.
 | `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT` | `.env`, **optional** | `true` lets the checked rule accept explanations by itself (rebuild Phase 19). Off unless set; switch it on only after the owner's calibration sample has passed (it passed; the owner switched it on for the full run in rebuild Phase 22a). An accepted explanation is written onto its question. Commented out in `.env.example`; `compose.local.yml` passes it through from the shell or a `.env` beside it |
 | `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 | `PDF_IMPORT_QUEUE_ENABLED`, `PDF_IMPORT_QUEUE_INTERVAL_MS`, `PDF_IMPORT_MODEL`, `PDF_IMPORT_DIR` | `.env`, **optional** | The PDF question import (qbank-api decision 0088; the PDF extractor in the admin): the worker that reads a started import's questions with the model (on by default, every 5 s, one import a tick with a five-minute lease, four questions at a time; an in-process lock, so one api container), the default model preset (`terra`, the default; `luna`; `stand-in`, no model) and where an import's PDF and crops are kept (`data/jobs/pdf-import`, on the `qbank-pdf-import` volume). A real preset needs `OPENAI_API_KEY`, and Start refuses without it; nothing spends on its own. All four commented out in `.env.example`. **Behind the `pdf-question-import` flag, which ships off and stays off here** until the box is scaled: see [Switch the PDF extractor on](#switch-the-pdf-extractor-on) |
-| `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-mini`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
+| `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-terra-first`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
 > default is `console`, which sends no SMS at all, so the key is set to
@@ -189,6 +189,20 @@ read from the text layer for nothing was retired on 2026-12-09). To
 rehearse the server's memory, cap the heap: `NODE_OPTIONS=--max-old-space-size=400`.
 Accepted drafts reach the server through the `data/dumb/` seed export, never a
 direct write (0088, D10).
+
+**The AI classifier's runs are sent from here only when asked.** Its queue is
+off unless `AI_TAGGING_QUEUE_ENABLED=true` is passed at `up`, and it needs the
+same `OPENAI_API_KEY`, passed the same way, never typed into this repo's
+`.env`:
+
+```bash
+set -a; . <(grep -E '^OPENAI_API_KEY=' ../qbank-api/.env.local); set +a
+AI_TAGGING_QUEUE_ENABLED=true docker compose -f compose.local.yml up -d api
+```
+
+With both, a run started at AI › Runs is real and paid (GPT-6 Luna, about
+$0.002 a question, then GPT-6.1 Terra for the second try). A later `up`
+without them puts the stack back to sending nothing.
 
 **Telegram is off here by default.** The api container gets `TELEGRAM_BOT_TOKEN`
 empty, which leaves the API's Telegram module inert (`/api/telegram/*` answers
