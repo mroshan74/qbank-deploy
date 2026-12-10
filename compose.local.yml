@@ -5,15 +5,21 @@
 # the /api proxy or the seed path is broken, it breaks here rather than on a
 # server.
 #
-#   Build from your working tree:   docker compose -f compose.local.yml up -d --build
+# Run it through scripts/local.sh, which gives compose your .env and then
+# .env.local (the settings below, template .env.local.example), so the OpenAI
+# key and the queue switches survive every rebuild. Plain `docker compose -f
+# compose.local.yml` reads .env only, and a setting kept in .env.local then
+# falls back to its default here.
+#
+#   Build from your working tree:   ./scripts/local.sh up -d --build
 #   Run a published build:          API_TAG=<sha> WEB_TAG=<sha> LEARNER_TAG=<sha> WRITER_TAG=<sha> HOMEPAGE_TAG=<sha> \
 #                                     API_IMAGE=ghcr.io/mroshan74/qbank-api \
 #                                     WEB_IMAGE=ghcr.io/mroshan74/qbank-admin \
 #                                     LEARNER_IMAGE=ghcr.io/mroshan74/qbank-learner \
 #                                     WRITER_IMAGE=ghcr.io/mroshan74/qbank-writer \
 #                                     HOMEPAGE_IMAGE=ghcr.io/mroshan74/qbank-homepage \
-#                                     docker compose -f compose.local.yml pull && ... up -d --no-build
-#   First-run bootstrap:            docker compose -f compose.local.yml --profile seed run --rm seed
+#                                     ./scripts/local.sh pull && ./scripts/local.sh up -d --no-build
+#   First-run bootstrap:            ./scripts/local.sh --profile seed run --rm seed
 #
 # Then open  http://localhost:8080 (admin),  http://localhost:8081 (learner),
 # http://localhost:8082 (writer)  and  http://localhost:8083 (homepage)
@@ -44,7 +50,7 @@ x-api-env: &api-env
   BUILD_ID: ${BUILD_VERSION:-local}
   # Kept on locally — it is the quickest way to poke at the API by hand.
   SWAGGER_ENABLED: "true"
-  # Off unless passed at `up` (README, "Run it locally"), so a demo stack
+  # Off unless set in .env.local (README, "Run it locally"), so a demo stack
   # never spends OpenAI credits. With it on and OPENAI_API_KEY passed too, a
   # classifier run started on this stack is real and paid.
   AI_TAGGING_QUEUE_ENABLED: ${AI_TAGGING_QUEUE_ENABLED:-false}
@@ -65,7 +71,7 @@ x-api-env: &api-env
   # to run, but note NODE_ENV=production above: the console sender withholds the
   # code from the response, so signing in at :8081 means reading it out of
   # `docker compose logs api`. To exercise real SMS, put OTP_PROVIDER and the
-  # three MESSAGE_CENTRAL_* values in a .env beside this file.
+  # three MESSAGE_CENTRAL_* values in .env.local beside this file.
   OTP_PROVIDER: ${OTP_PROVIDER:-console}
   MESSAGE_CENTRAL_CUSTOMER_ID: ${MESSAGE_CENTRAL_CUSTOMER_ID:-}
   # The account password, base64-encoded. The raw password is rejected.
@@ -73,7 +79,7 @@ x-api-env: &api-env
   MESSAGE_CENTRAL_EMAIL: ${MESSAGE_CENTRAL_EMAIL:-}
   # Telegram (qbank-api decision 0063). Empty by default, which leaves the
   # whole module inert: no update loop starts and /api/telegram/* answers 503.
-  # To use it, put the DEV bot's token in a .env beside this file. Never the
+  # To use it, put the DEV bot's token in .env.local beside this file. Never the
   # production bot's: two processes polling one bot knock each other out (409).
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
   # Whether this API polls the bot for updates. Set it to false in .env while
@@ -156,6 +162,13 @@ services:
         BUILD_VERSION: ${BUILD_VERSION:-local}
     restart: unless-stopped
     environment: *api-env
+    # Every other setting the API reads (the PDF import's, the stages'
+    # models, AI_TAGGING_QUEUE_INTERVAL_MS, ...) straight from .env.local,
+    # when it exists. The block above wins for the keys it names, with the
+    # values scripts/local.sh hands compose from the same file.
+    env_file:
+      - path: .env.local
+        required: false
     # No published port: the web container reaches it over the compose network,
     # exactly as Traefik + nginx do in production.
     depends_on:
@@ -271,6 +284,10 @@ services:
   seed:
     profiles: [seed]
     image: ${API_IMAGE:-qbank-api}:${API_TAG:-local}
+    # The bootstrap's switches (SEED_FORCE and the rest) from .env.local too.
+    env_file:
+      - path: .env.local
+        required: false
     environment:
       <<: *api-env
       API_BASE_URL: http://api:5000

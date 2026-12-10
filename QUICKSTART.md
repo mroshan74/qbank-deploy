@@ -320,9 +320,10 @@ TLS. Use it to rehearse any of the above:
 
 ```bash
 cd qbank-deploy
-docker compose -f compose.local.yml down -v            # wipe the database
-docker compose -f compose.local.yml up -d --build
-docker compose -f compose.local.yml --profile seed run --rm seed
+cp -n .env.local.example .env.local                    # once: the local settings, survive every rebuild
+./scripts/local.sh down -v                             # wipe the database
+./scripts/local.sh up -d --build
+./scripts/local.sh --profile seed run --rm seed
 # → http://localhost:8080  (admin)
 # → http://localhost:8081  (learner)
 # → http://localhost:8082  (writer)

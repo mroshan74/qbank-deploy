@@ -131,7 +131,10 @@ Consequences worth knowing:
 | `compose.prod.yml` | The production stack (`api` + `web` + `learner` + `writer` + `homepage`, plus the `seed` profile) |
 | `compose.traefik.yml` | Edge proxy and TLS. Brought up once, then left alone |
 | `compose.local.yml` | Prod-parity local stack, with its own MongoDB: `api`, `web`, `learner`, `writer`, `homepage` |
-| `.env.example` | The key schema `deploy.sh` validates the server's `.env` against, and the record of the production hostnames |
+| `.env.example` | The key schema `deploy.sh` validates the server's `.env` against, and the record of the production hostnames. Lists **every** variable the stack reads, the optional ones commented out with a note and their default (an uncommented key is required on a server) |
+| `.env.local.example` | The local stack's twin: the same keys in the same order, every one commented out with the local default. Copy to `.env.local` (git-ignored) for your own machine's settings |
+| `scripts/local.sh` | `docker compose -f compose.local.yml` with your `.env` and then `.env.local`, so the local stack's settings survive every rebuild with nothing exported |
+| `scripts/check-env-examples.sh` | Fails when `.env.example` and `.env.local.example` name different keys, or the same ones in another order. Run it after changing either |
 | `scripts/check-hosts.sh` | Refuses a deploy whose hostnames differ from `.env.example`, whose `CLIENT_URL` misses an app origin, or whose names (plus `www.`) do not resolve to this server. Run by both deploy scripts before anything changes; safe to run by hand |
 | `scripts/setup-app.sh` | One-time application setup on an already-provisioned server. Checks its prerequisites; provisions nothing |
 | `scripts/deploy.sh` | What CI runs over SSH. One service, one pinned tag |
@@ -155,9 +158,22 @@ before pushing — and it is where the deployment setup itself gets tested.
 git clone <this repo>
 cd qbank-deploy
 
-docker compose -f compose.local.yml up -d --build          # builds your working tree
-docker compose -f compose.local.yml --profile seed run --rm seed   # first run only
+cp .env.local.example .env.local                            # once; uncomment what you need
+./scripts/local.sh up -d --build                            # builds your working tree
+./scripts/local.sh --profile seed run --rm seed             # first run only
 ```
+
+**The local stack's settings live in `.env.local`** (template `.env.local.example`,
+git-ignored, on this machine only). `scripts/local.sh` hands compose your `.env`
+(if you keep one) and then `.env.local`, and `compose.local.yml` also passes
+`.env.local` to the api and seed containers, so the OpenAI key, the queue
+switches and every other setting survive each rebuild with nothing exported in
+a shell first. A value in `.env.local` wins over the same one in `.env`. Plain
+`docker compose -f compose.local.yml` still works, but reads `.env` only: a
+setting kept in `.env.local` then falls back to its default, which is how a
+rebuild used to drop the key. `.env.local.example` lists the same keys, in the
+same order, as `.env.example`, so one file tells you everything there is to
+set; `scripts/check-env-examples.sh` keeps the two in step.
 
 | | URL | |
 |---|---|---|
@@ -182,8 +198,8 @@ import, and the reviewer saw drafts with nothing to read them against.
 `pdf-question-import` ships off and the seed puts every flag at its default,
 so after the seed switch it on at Settings › Platform › Feature flags as the
 superadmin; the menu appears for the vendor's staff with `question:import`.
-A real reading needs `OPENAI_API_KEY` in the api container (from
-`qbank-api/.env.local`, passed at `up`, never typed into this repo's `.env`);
+A real reading needs `OPENAI_API_KEY` in the api container (set in
+`.env.local`, never in this repo's `.env`, which is the server's shape);
 every preset calls a model, so a reading always spends (the stand-in that
 read from the text layer for nothing was retired on 2026-12-09). To
 rehearse the server's memory, cap the heap: `NODE_OPTIONS=--max-old-space-size=400`.
@@ -191,26 +207,25 @@ Accepted drafts reach the server through the `data/dumb/` seed export, never a
 direct write (0088, D10).
 
 **The AI classifier's runs are sent from here only when asked.** Its queue is
-off unless `AI_TAGGING_QUEUE_ENABLED=true` is passed at `up`, and it needs the
-same `OPENAI_API_KEY`, passed the same way, never typed into this repo's
-`.env`:
+off unless `AI_TAGGING_QUEUE_ENABLED=true` is set, and it needs the same
+`OPENAI_API_KEY`; put both in `.env.local` (the key is the one in
+`qbank-api/.env.local`) and recreate the api:
 
 ```bash
-set -a; . <(grep -E '^OPENAI_API_KEY=' ../qbank-api/.env.local); set +a
-AI_TAGGING_QUEUE_ENABLED=true docker compose -f compose.local.yml up -d api
+./scripts/local.sh up -d api
 ```
 
 With both, a run started at AI › Runs is real and paid (GPT-6 Luna, about
-$0.002 a question, then GPT-6.1 Terra for the second try). A later `up`
-without them puts the stack back to sending nothing.
+$0.002 a question, then GPT-6.1 Terra for the second try). Comment them out
+again, and `up` once more, to put the stack back to sending nothing.
 
 **Telegram is off here by default.** The api container gets `TELEGRAM_BOT_TOKEN`
 empty, which leaves the API's Telegram module inert (`/api/telegram/*` answers
 503; `qbank-api/doc/decisions/0063-telegram-integration.md`). To try it, put the
-**dev** bot's token in a `.env` beside `compose.local.yml` and recreate the api
+**dev** bot's token in `.env.local` beside `compose.local.yml` and recreate the api
 container. Never the production bot's: updates arrive by long polling, and two
 processes polling one bot knock each other out. **If the token is one a server
-also uses, add `TELEGRAM_UPDATES_ENABLED=false` to that `.env`.** Otherwise the
+also uses, add `TELEGRAM_UPDATES_ENABLED=false` beside it.** Otherwise the
 two APIs split the bot's updates, and a channel link minted on the server is
 answered by this stack, against its own database, as "this link has expired";
 the API logs an error naming the 409 when that happens. With it off, posting and
@@ -348,16 +363,16 @@ export LEARNER_IMAGE=ghcr.io/mroshan74/qbank-learner
 export WRITER_IMAGE=ghcr.io/mroshan74/qbank-writer
 export HOMEPAGE_IMAGE=ghcr.io/mroshan74/qbank-homepage
 export API_TAG=a1b2c3d WEB_TAG=a1b2c3d LEARNER_TAG=a1b2c3d WRITER_TAG=a1b2c3d HOMEPAGE_TAG=a1b2c3d
-docker compose -f compose.local.yml pull
-docker compose -f compose.local.yml up -d --no-build
+./scripts/local.sh pull
+./scripts/local.sh up -d --no-build
 ```
 
 Other useful bits:
 
 ```bash
-docker compose -f compose.local.yml logs -f api      # follow API logs
-docker compose -f compose.local.yml down             # stop, keep data
-docker compose -f compose.local.yml down -v          # stop and wipe the database
+./scripts/local.sh logs -f api      # follow API logs
+./scripts/local.sh down             # stop, keep data
+./scripts/local.sh down -v          # stop and wipe the database
 ```
 
 MongoDB is published on **27018** (not 27017) so it never collides with a
