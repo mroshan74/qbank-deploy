@@ -1197,6 +1197,20 @@ reports a skip or a zero.
   overrides, and on a production database a non-zero count is a reason to stop
   and look rather than to force.
 
+**A seed without classification** (the AI classifier rework, Phase 10, D34):
+`SEED_WITHOUT_CLASSIFICATION=1` on the seed run imports every question with no
+classification (the bootstrap sends `withoutClassification: true` to
+`POST /api/seeder/import`), so a first classifier run classifies the whole
+bank. It is for a **fresh** database: a question already there keeps what it
+has. Passed inline like the two above, never in `.env`:
+
+```bash
+docker compose -f compose.local.yml --profile seed run --rm -e SEED_WITHOUT_CLASSIFICATION=1 seed
+```
+
+To clear an existing database's classification instead, use AI > Runs > Clear
+classification in the admin (the superadmin may clear every question).
+
 The content run is also validated up front: a bad or duplicated `_id` in the seed
 files, or a paper code belonging to a different paper than the file's `_id` does,
 rejects the whole request with the list of problems and **nothing is written**.

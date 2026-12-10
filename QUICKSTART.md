@@ -103,7 +103,7 @@ the API repo, not on the server: re-hash locally, commit, rebuild and deploy.
 
 ### The two overrides
 
-Both are one-off, passed inline. Neither belongs in `.env`.
+All three are one-off, passed inline. None belongs in `.env`.
 
 ```bash
 # add a taxonomy version even though the database already has one
@@ -114,6 +114,11 @@ docker compose -f compose.prod.yml -p qbank --profile seed \
 # import content even though the check found questions the seed files do not list
 docker compose -f compose.prod.yml -p qbank --profile seed \
   run --rm -e SEED_FORCE=1 seed
+
+# a fresh database with no question classified, for a first classifier run
+# over the whole bank (a question already there keeps what it has)
+docker compose -f compose.prod.yml -p qbank --profile seed \
+  run --rm -e SEED_WITHOUT_CLASSIFICATION=1 seed
 ```
 
 `SEED_FORCE` exists for one case only: you added questions deliberately and want

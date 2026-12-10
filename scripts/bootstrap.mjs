@@ -49,6 +49,10 @@ const USERNAME = process.env.SEED_SUPERADMIN_USERNAME
 const PASSWORD = process.env.SEED_SUPERADMIN_PASSWORD
 const FORCE = process.env.SEED_FORCE === '1'
 const TAXONOMY_FORCE = process.env.SEED_TAXONOMY_FORCE === '1'
+// Seed every question with no classification, so a first classifier run
+// classifies the whole bank (AI classifier rework, Phase 10, D34). For a
+// fresh database: a question already there keeps what it has.
+const WITHOUT_CLASSIFICATION = process.env.SEED_WITHOUT_CLASSIFICATION === '1'
 
 const log = (msg) => console.log(`[seed] ${msg}`)
 
@@ -147,7 +151,10 @@ async function seedTaxonomy(token) {
 }
 
 async function runSeeder(token, dryRun) {
-  return api(token, 'POST', '/api/seeder/import', { dryRun })
+  return api(token, 'POST', '/api/seeder/import', {
+    dryRun,
+    withoutClassification: WITHOUT_CLASSIFICATION,
+  })
 }
 
 async function checkContent(token) {
@@ -174,6 +181,7 @@ async function checkContent(token) {
 
 async function importContent(token) {
   log('Importing the bundled exam papers and questions...')
+  if (WITHOUT_CLASSIFICATION) log('SEED_WITHOUT_CLASSIFICATION=1: every question goes in with no classification.')
   const result = await runSeeder(token, false)
 
   // These are true change counts: the seeder does not stamp updatedAt, so a
