@@ -776,7 +776,9 @@ writer app shows none of it, and nothing else reaches the learner app.
 3. **The seed restores the paid results.** The api image carries the bundle in
    `data/dumb/` beside the question seed: concepts, the named options, every
    question's vector, the model verdicts, explanations, independent answers and
-   the matches a person confirmed or rejected. The seed step of
+   the matches a person confirmed or rejected, and since decision 0092 the fact
+   cards with their vectors, the answer-key checks and the concept merges a
+   person decided. The seed step of
    [Bootstrap a fresh database](#bootstrap-a-fresh-database) puts them back,
    fills in what is missing and never overwrites; it prints a `Question
    intelligence:` line per file. A database that is not rebuilt gets them from

@@ -229,6 +229,15 @@ async function importContent(token) {
         `${qi.relationReviewsApplied} reviews applied (${qi.relationReviewsKept} kept as reviewed here).`,
     )
   }
+  // The fact cards, the answer-key checks and the concept merges a person
+  // decided (decision 0092): the queue matches the cards once indexed.
+  if (qi && (qi.cardsFile || qi.keyChecksFile || qi.conceptMergesFile)) {
+    log(
+      `Question intelligence: fact cards added ${qi.cardsAdded} of ${qi.cardsInFile} ` +
+        `(${qi.cardsExisting} already there), answer-key checks added ${qi.keyChecksAdded} of ${qi.keyChecksInFile} ` +
+        `(${qi.keyChecksExisting} already there), decided merges added ${qi.conceptMergesAdded} of ${qi.conceptMergesInFile}.`,
+    )
+  }
 }
 
 async function main() {
