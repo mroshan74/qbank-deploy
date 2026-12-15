@@ -184,6 +184,9 @@ services:
       # (0088); without it the api image's rebuild dropped every open
       # import's pictures (the admin's Phase 4 walk, 2026-12-08).
       - pdf_import_jobs:/app/data/jobs/pdf-import
+      # As on the server: learning content's library pictures and each
+      # publish's copies survive a rebuild (qbank-api decision 0093, Phase 2).
+      - learning_content:/app/data/learning-content/store
     # Same probes as compose.prod.yml — this stack only earns its keep if a
     # healthcheck that would fail on the server fails here first.
     healthcheck:
@@ -279,6 +282,24 @@ services:
       retries: 3
       start_period: 5s
 
+  # An S3 stand-in for learning content's R2 bucket (qbank-api decision 0093,
+  # the fresh build's Phase 2, C6), only with --profile s3: SeaweedFS's S3
+  # gateway, which checks every request's signature as R2 does. MinIO no
+  # longer publishes its community image. The api reaches it at
+  # http://s3:8333 and the browser at 127.0.0.1:9100, which is the address a
+  # presigned read is signed for (R2_BROWSER_ENDPOINT). Its one key is in
+  # scripts/s3-stand-in.json and is for this machine only.
+  s3:
+    profiles: [s3]
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-s3.port=8333", "-dir=/data"]
+    ports:
+      - "127.0.0.1:9100:8333"
+    volumes:
+      - ./scripts/s3-stand-in.json:/etc/seaweedfs/s3.json:ro
+      - s3_stand_in:/data
+
   # One-shot bootstrap: System organization + superadmin, taxonomy, then the
   # bundled papers and questions. Idempotent, safe to re-run.
   seed:
@@ -305,3 +326,5 @@ volumes:
   telegram_emoji_cache:
   telegram_avatar_cache:
   pdf_import_jobs:
+  learning_content:
+  s3_stand_in:

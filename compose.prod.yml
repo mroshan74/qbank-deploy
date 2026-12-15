@@ -57,6 +57,12 @@ services:
       # paper). Behind the `pdf-question-import` flag, which stays off on the
       # server: the folder is empty here until the owner switches it on.
       - pdf_import_jobs:/app/data/jobs/pdf-import
+      # Learning content's files on disk (qbank-api decision 0093, the fresh
+      # build's Phase 2): the shared picture library and each publish's own
+      # copies, at LEARNING_CONTENT_DIR, while LEARNING_STORAGE is local (the
+      # default). With r2 they go to the private bucket and this stays empty.
+      # Behind the `learning-content` flag, which stays off here.
+      - learning_content:/app/data/learning-content/store
     healthcheck:
       # readyz, not healthz: a process that is up but cannot reach Mongo is not
       # a deploy that worked. Alpine ships BusyBox wget, which exits non-zero on
@@ -257,6 +263,8 @@ volumes:
     name: qbank-telegram-avatars
   pdf_import_jobs:
     name: qbank-pdf-import
+  learning_content:
+    name: qbank-learning-content
 
 networks:
   # Created and owned by the Traefik stack (compose.traefik.yml), which must

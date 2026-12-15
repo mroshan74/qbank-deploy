@@ -43,6 +43,9 @@ placeholders.
 | `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT` | `.env`, **optional** | `true` lets the checked rule accept explanations by itself (rebuild Phase 19). Off unless set; switch it on only after the owner's calibration sample has passed (it passed; the owner switched it on for the full run in rebuild Phase 22a). An accepted explanation is written onto its question. Commented out in `.env.example`; `compose.local.yml` passes it through from the shell or a `.env` beside it |
 | `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 | `PDF_IMPORT_QUEUE_ENABLED`, `PDF_IMPORT_QUEUE_INTERVAL_MS`, `PDF_IMPORT_MODEL`, `PDF_IMPORT_DIR` | `.env`, **optional** | The PDF question import (qbank-api decision 0088; the PDF extractor in the admin): the worker that reads a started import's questions with the model (on by default, every 5 s, one import a tick with a five-minute lease, four questions at a time; an in-process lock, so one api container), the default model preset (`terra`, the default; `luna`; `stand-in`, no model) and where an import's PDF and crops are kept (`data/jobs/pdf-import`, on the `qbank-pdf-import` volume). A real preset needs `OPENAI_API_KEY`, and Start refuses without it; nothing spends on its own. All four commented out in `.env.example`. **Behind the `pdf-question-import` flag, which ships off and stays off here** until the box is scaled: see [Switch the PDF extractor on](#switch-the-pdf-extractor-on) |
+| `LEARNING_CONTENT_DIR` | `.env`, **optional** | Learning content (qbank-api decision 0093): where its files are kept on disk while `LEARNING_STORAGE` is `local`, the default: the shared picture library and each publish's own copies (`data/learning-content/store`, on the `qbank-learning-content` volume). Commented out in `.env.example`. **Behind the `learning-content` flag, which ships off and stays off here**: see [Switch learning content on](#switch-learning-content-on) |
+| `LEARNING_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `.env`, **optional** | Where learning content's files go: `local` (the volume, the default) or `r2`, a private Cloudflare R2 bucket reached with the four keys; any missing and the API logs it and keeps to the disk. Staff read a file from the bucket through a presigned address that lasts about 15 minutes, which needs a CORS rule on the bucket. All commented out in `.env.example`. See [Learning content's files on Cloudflare R2](#learning-contents-files-on-cloudflare-r2) |
+| `R2_ENDPOINT`, `R2_BROWSER_ENDPOINT` | `.env.local`, **stand-in only** | Point the API at an S3 stand-in in place of R2 (the local stack's `s3` service): the address the api writes to (`http://s3:8333`) and the one the browser reads from (`http://127.0.0.1:9100`), which a presigned address is signed for. Never set on the server |
 | `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-terra-first`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
@@ -630,7 +633,9 @@ stale.
 > ⚠ **Never add `-v` to that `down`.** It deletes the `ai_tagging_jobs` volume,
 > and OpenAI batch jobs run for minutes to 24 hours with their artefacts on it;
 > and the `qbank-pdf-import` volume, with the file and pictures of every open
-> PDF import (qbank-api decision 0088), which a reviewer still has to read.
+> PDF import (qbank-api decision 0088), which a reviewer still has to read;
+> and the `qbank-learning-content` volume, with learning content's pictures and
+> published copies while they are kept on disk (decision 0093).
 > It is also **not** a way to reset the database: that is MongoDB Atlas, which no
 > compose command here touches.
 
@@ -945,7 +950,8 @@ the worker (idle while no import is started), the `qbank-pdf-import` volume for
 an import's file and crops (empty here), and the four `PDF_IMPORT_*` keys,
 optional and commented out. The canvas package the renderer uses
 (`@napi-rs/canvas`) ships a musl build and runs on the `node:22-alpine` image as
-it is; the admin's nginx takes a request of up to 5 MB, the dialog's limit.
+it is; the admin's nginx takes a request of up to 6 MB, so a file at the
+dialog's 5 MB limit fits with its form around it.
 
 **Before switching it on here, scale the box.** Measured on the local stack
 with the API's heap capped at 400 MB (Phase 5, 2026-12-08; the table is in
@@ -974,6 +980,104 @@ API's other peak, the question-intelligence seed restore, already needs about
 
 Switching the flag off again hides the menu and refuses the routes at once;
 open imports keep their rows and files for the 30 days.
+
+## Switch learning content on
+
+Learning content (`qbank-api` decision 0093; `qbank-api/doc/roadmaps/learning-content.md`)
+is revision notes drafted from the bank, reviewed by a person in the admin and
+published. **It ships off and stays off on this server** (the
+`learning-content` flag, `defaultValue: false`): it is built and piloted on
+the owner's PC against the local stack, and the admin's screens come in its
+later phases. With the flag off the routes answer `404` and nothing is
+stored.
+
+**What this server already carries** (so a deploy needs nothing): the code,
+the `qbank-learning-content` volume at `LEARNING_CONTENT_DIR`
+(`data/learning-content/store`) for the files while they are kept on disk,
+and the storage keys, optional and commented out. As of Phase 2 the stored
+files are the shared picture library (each picture redrawn at 2000 px at most,
+a few hundred KB) and each publish's own copies of the pictures it shows. A
+picture is uploaded through the API, at most 5 MB, ten a minute a person,
+and decoded and redrawn in the api process. Staff read a file through an
+address that lasts about 15 minutes: the API's own
+`/api/learning-content/files/<token>` on disk, a presigned R2 address on the
+bucket.
+
+**To switch it on**, after the phases that build the admin's screens:
+
+1. **Decide where the files go**: the volume (nothing to do) or R2 (below).
+2. **Deploy the API, then the admin.**
+3. **Switch the flag on** at Settings › Platform › Feature flags (see
+   [Switch a feature on or off](#switch-a-feature-on-or-off)). The routes open
+   for the vendor's staff with `learning-content:read` (the `admin` role and
+   the superadmin); a hired note reviewer is given `learning-content:read`
+   and `learning-content:review` by override.
+
+Switching the flag off refuses the routes at once; the notes and their files
+stay.
+
+## Learning content's files on Cloudflare R2
+
+With `LEARNING_STORAGE=r2` every learning content file goes to a **private**
+R2 bucket from the first one: library pictures under `assets/`, and each
+publish's copies under `learning/<noteId>/v<version>/`, one prefix a publish,
+so a later change to the library never reaches a published version. The API
+writes with its keys; the admin reads a file through a presigned address the
+API signs, which lasts about 15 minutes, so no file passes through this box.
+Nothing in the bucket is public and no DNS changes (a public host comes with
+delivery to learners). At our size R2 is inside its free allowance (10 GB
+stored, a million writes and ten million reads a month; no charge for
+downloads).
+
+**The owner's steps, once.** Two buckets: one for this server, one for the
+owner's PC, so a test on the PC never touches the server's files.
+
+1. **R2 switched on** at dash.cloudflare.com, under Storage & databases › R2
+   (Cloudflare may ask for a payment method even inside the free allowance).
+2. **The buckets:** Create bucket, `qfoundry-learning` for this server and
+   `qfoundry-learning-dev` for the PC, location Automatic, Standard storage.
+   Leave Public access off and the r2.dev address off.
+3. **A token for each:** R2 › Manage API tokens › Create API token, permission
+   **Object Read & Write**, applied to **that one bucket only**. Copy the
+   **Access Key ID** and **Secret Access Key**, shown once, and the **account
+   ID** (the R2 overview page; also in the S3 address
+   `https://<account id>.r2.cloudflarestorage.com`). Treat the secret like the
+   OpenAI key: it goes in a `.env` file, never in a chat or a commit.
+4. **A CORS rule on each bucket** (the bucket › Settings › CORS policy), so the
+   admin can read a file it is given an address to. GET and HEAD only:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://studio.qfoundry.in"],
+       "AllowedMethods": ["GET", "HEAD"],
+       "AllowedHeaders": ["*"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   For `qfoundry-learning-dev`, the origins are the stack's
+   `http://localhost:8080` and the admin's dev server
+   `http://localhost:5173`. A plain `<img>` needs no rule; the editor's
+   canvas and a `fetch` do.
+5. **This server's `.env`:** uncomment and fill `LEARNING_STORAGE=r2`,
+   `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_BUCKET=qfoundry-learning`. Leave `R2_ENDPOINT` and
+   `R2_BROWSER_ENDPOINT` unset.
+6. **Deploy the API.** Its log says `Learning content's files go to the bucket
+   qfoundry-learning`; a warning naming a key means one is missing, and the API
+   keeps to the disk.
+7. **On the owner's PC**, the dev bucket's four values in the stack's
+   `.env.local` (`R2_BUCKET=qfoundry-learning-dev`).
+
+Switching the store from the disk to the bucket does not move
+what is already on the disk: switch before the first picture is uploaded.
+
+**Rehearse it locally first** with the stand-in:
+`./scripts/local.sh --profile s3 up -d` starts SeaweedFS's S3 gateway beside
+the stack, and the stand-in values in `.env.local.example` point the API at
+it (the API makes the stand-in's bucket itself; R2's is the owner's to make).
 
 ## Switch Telegram on
 

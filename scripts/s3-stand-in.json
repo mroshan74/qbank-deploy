@@ -1,0 +1,20 @@
+{
+  "identities": [
+    {
+      "name": "qbank-local",
+      "credentials": [
+        {
+          "accessKey": "lcstandin",
+          "secretKey": "lcstandin-secret-123"
+        }
+      ],
+      "actions": [
+        "Admin",
+        "Read",
+        "Write",
+        "List",
+        "Tagging"
+      ]
+    }
+  ]
+}
