@@ -184,6 +184,9 @@ services:
       # (0088); without it the api image's rebuild dropped every open
       # import's pictures (the admin's Phase 4 walk, 2026-12-08).
       - pdf_import_jobs:/app/data/jobs/pdf-import
+      # As on the server: learning content's pictures and published files
+      # survive a rebuild (0093, Phase 7a).
+      - learning_content:/app/data/learning-content
     # Same probes as compose.prod.yml — this stack only earns its keep if a
     # healthcheck that would fail on the server fails here first.
     healthcheck:
@@ -305,3 +308,4 @@ volumes:
   telegram_emoji_cache:
   telegram_avatar_cache:
   pdf_import_jobs:
+  learning_content:

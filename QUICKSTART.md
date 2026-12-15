@@ -278,8 +278,9 @@ docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
 
 > **Never add `-v` to that `down`.** It would delete the `ai_tagging_jobs`
 > volume, and OpenAI batch jobs run for minutes to 24 hours with their artefacts
-> on it, and the `qbank-pdf-import` volume, with the file and pictures of every
-> open PDF import. It is also **not** a way to reset data: the database is MongoDB Atlas,
+> on it, the `qbank-pdf-import` volume, with the file and pictures of every
+> open PDF import, and the `qbank-learning-content` volume, with every learning
+> note's pictures and published files. It is also **not** a way to reset data: the database is MongoDB Atlas,
 > which no compose command touches. Clear that in Atlas.
 
 > **`latest` is a testing convenience, not the deployment model.** While the tags

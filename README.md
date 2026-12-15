@@ -43,6 +43,7 @@ placeholders.
 | `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT` | `.env`, **optional** | `true` lets the checked rule accept explanations by itself (rebuild Phase 19). Off unless set; switch it on only after the owner's calibration sample has passed (it passed; the owner switched it on for the full run in rebuild Phase 22a). An accepted explanation is written onto its question. Commented out in `.env.example`; `compose.local.yml` passes it through from the shell or a `.env` beside it |
 | `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 | `PDF_IMPORT_QUEUE_ENABLED`, `PDF_IMPORT_QUEUE_INTERVAL_MS`, `PDF_IMPORT_MODEL`, `PDF_IMPORT_DIR` | `.env`, **optional** | The PDF question import (qbank-api decision 0088; the PDF extractor in the admin): the worker that reads a started import's questions with the model (on by default, every 5 s, one import a tick with a five-minute lease, four questions at a time; an in-process lock, so one api container), the default model preset (`terra`, the default; `luna`; `stand-in`, no model) and where an import's PDF and crops are kept (`data/jobs/pdf-import`, on the `qbank-pdf-import` volume). A real preset needs `OPENAI_API_KEY`, and Start refuses without it; nothing spends on its own. All four commented out in `.env.example`. **Behind the `pdf-question-import` flag, which ships off and stays off here** until the box is scaled: see [Switch the PDF extractor on](#switch-the-pdf-extractor-on) |
+| `LEARNING_CONTENT_QUEUE_ENABLED`, `LEARNING_CONTENT_QUEUE_INTERVAL_MS`, `LEARNING_CONTENT_DIR` | `.env`, **optional** | Learning content (qbank-api decision 0093): the drafting runs' worker (on by default, every 5 s; one api container) and where each note's pictures and published PDF and text edition are kept (`data/learning-content`, on the `qbank-learning-content` volume). A drafting run calls OpenAI with `OPENAI_API_KEY` only when a person starts one. All three commented out in `.env.example`. **Behind the `learning-content` flag, which ships off and stays off here** until the owner switches it on: see [Switch learning content on](#switch-learning-content-on) |
 | `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-terra-first`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
@@ -630,7 +631,9 @@ stale.
 > ⚠ **Never add `-v` to that `down`.** It deletes the `ai_tagging_jobs` volume,
 > and OpenAI batch jobs run for minutes to 24 hours with their artefacts on it;
 > and the `qbank-pdf-import` volume, with the file and pictures of every open
-> PDF import (qbank-api decision 0088), which a reviewer still has to read.
+> PDF import (qbank-api decision 0088), which a reviewer still has to read;
+> and the `qbank-learning-content` volume, with every learning note's pictures
+> and published files (decision 0093).
 > It is also **not** a way to reset the database: that is MongoDB Atlas, which no
 > compose command here touches.
 
@@ -974,6 +977,55 @@ API's other peak, the question-intelligence seed restore, already needs about
 
 Switching the flag off again hides the menu and refuses the routes at once;
 open imports keep their rows and files for the 30 days.
+
+## Switch learning content on
+
+Learning content (`qbank-api` decision 0093; `qbank-api/doc/roadmaps/learning-content.md`)
+is the admin's **Learning content** menu: a subject's note plan, revision notes
+drafted from the bank in waves by GPT-6.1 Terra and the image model, a person's
+review in the note editor, and a published note's PDF and Markdown text
+edition. **It ships off and stays off on this server** (the `learning-content`
+flag, `defaultValue: false`): notes are drafted and reviewed on the owner's PC
+against the local stack, and reach this server through the `data/dumb/` seed
+bundle (`pnpm run lc:export` in qbank-api), which the seed step restores. With
+the flag off nothing here drafts, draws or calls a model, the admin shows no
+menu, and the routes answer `404`.
+
+**What this server already carries** (so a deploy needs nothing): the code, the
+worker (idle while no run is started), the `qbank-learning-content` volume for
+each note's folder at `LEARNING_CONTENT_DIR` (filled by the seed step with the
+bundle's pictures and published files, about 3 MB a note), the fonts the PDF is
+drawn with (Manjari and Inter, inside the api image) and the three
+`LEARNING_CONTENT_*` keys, optional and commented out. The PDF is drawn by
+`@react-pdf` in the api process, no browser; it is loaded on the first drawing
+only.
+
+**What switching it on costs here.** Measured on the local stack with the API's
+heap capped at 400 MB (Phase 6, 2026-12-15): a note's PDF takes about half a
+second to draw (1.2 to 1.5 s for the first, which loads @react-pdf, about 60
+MB); drawing the 25 notes of a wave one after the other kept the heap under 225
+MB while the process's resident size rose from about 255 MB to 445 to 525 MB,
+falling back to about 385 MB once idle. Drawings run one at a time. A drafting
+run is mostly waiting on OpenAI. The API's other peak, the seed restore, already
+needs about 1 GB, so the same advice as the PDF extractor holds: give the box 4
+GB, or move the API to its own, before staff draft and publish here. Then:
+
+1. **`.env` keys.** None is required; `OPENAI_API_KEY` is already set and is
+   what a drafting run uses. Uncomment a `LEARNING_CONTENT_*` key only to
+   change a default.
+2. **Deploy the API, then the admin.**
+3. **Switch the flag on** at Settings › Platform › Feature flags (see
+   [Switch a feature on or off](#switch-a-feature-on-or-off)). The menu appears
+   for the vendor's staff with `learning-content:read` (the `admin` role and
+   the superadmin); drafting needs `learning-content:run`, the superadmin's by
+   default.
+4. **Watch the first drawing** on `GET /api/health/load` (superadmin) and
+   `docker stats`.
+
+Published files move to Cloudflare R2 in the roadmap's Phase 7b (a private
+bucket, its keys in `.env`, commented out until then); drafts stay on the
+volume. Switching the flag off hides the menu and refuses the routes at once;
+the notes and their files stay.
 
 ## Switch Telegram on
 

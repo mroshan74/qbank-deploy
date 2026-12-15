@@ -57,6 +57,14 @@ services:
       # paper). Behind the `pdf-question-import` flag, which stays off on the
       # server: the folder is empty here until the owner switches it on.
       - pdf_import_jobs:/app/data/jobs/pdf-import
+      # Learning content's notes (qbank-api decision 0093, its roadmap's Phase
+      # 7a): each note's pictures and its published PDF and text edition, one
+      # folder a note, at LEARNING_CONTENT_DIR. A reviewer's pictures must
+      # survive a deploy. About 3 MB a note. Behind the `learning-content`
+      # flag, which stays off here: the folder fills only from the seed
+      # bundle until the owner switches it on. Published files move to R2 in
+      # Phase 7b; drafts stay here.
+      - learning_content:/app/data/learning-content
     healthcheck:
       # readyz, not healthz: a process that is up but cannot reach Mongo is not
       # a deploy that worked. Alpine ships BusyBox wget, which exits non-zero on
@@ -257,6 +265,8 @@ volumes:
     name: qbank-telegram-avatars
   pdf_import_jobs:
     name: qbank-pdf-import
+  learning_content:
+    name: qbank-learning-content
 
 networks:
   # Created and owned by the Traefik stack (compose.traefik.yml), which must

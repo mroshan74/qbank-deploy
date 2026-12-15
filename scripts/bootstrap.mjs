@@ -238,6 +238,17 @@ async function importContent(token) {
         `(${qi.keyChecksExisting} already there), decided merges added ${qi.conceptMergesAdded} of ${qi.conceptMergesInFile}.`,
     )
   }
+  // Learning content's bundle (qbank-api decision 0093, its Phase 5): the
+  // plans, the notes with their reviews, the runs and each note's files.
+  const lc = result.learningContent
+  if (lc) {
+    const c = lc.collections ?? {}
+    const n = (k) => `${c[k]?.added ?? 0} of ${c[k]?.inFile ?? 0}`
+    log(
+      `Learning content v${lc.version}: plans added ${n('learning_note_plans')}, notes added ${n('learning_notes')}, ` +
+        `runs added ${n('learning_runs')}, note folders copied ${lc.pictureFolders?.copied ?? 0} of ${lc.pictureFolders?.inBundle ?? 0}.`,
+    )
+  }
 }
 
 async function main() {
