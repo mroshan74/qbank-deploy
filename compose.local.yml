@@ -282,6 +282,23 @@ services:
       retries: 3
       start_period: 5s
 
+  # An S3 stand-in for learning content's R2 bucket (qbank-api decision 0093,
+  # its Phase 7b), only with --profile s3: SeaweedFS's S3 gateway, which
+  # checks every request's signature as R2 does. MinIO stopped publishing
+  # its community image in 2025. The api reaches it at http://s3:8333; the
+  # host at 127.0.0.1:9100. Its one key is in scripts/s3-stand-in.json and is
+  # for this machine only.
+  s3:
+    profiles: [s3]
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-s3.port=8333", "-dir=/data"]
+    ports:
+      - "127.0.0.1:9100:8333"
+    volumes:
+      - ./scripts/s3-stand-in.json:/etc/seaweedfs/s3.json:ro
+      - s3_stand_in:/data
+
   # One-shot bootstrap: System organization + superadmin, taxonomy, then the
   # bundled papers and questions. Idempotent, safe to re-run.
   seed:
@@ -309,3 +326,4 @@ volumes:
   telegram_avatar_cache:
   pdf_import_jobs:
   learning_content:
+  s3_stand_in:

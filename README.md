@@ -44,6 +44,7 @@ placeholders.
 | `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 | `PDF_IMPORT_QUEUE_ENABLED`, `PDF_IMPORT_QUEUE_INTERVAL_MS`, `PDF_IMPORT_MODEL`, `PDF_IMPORT_DIR` | `.env`, **optional** | The PDF question import (qbank-api decision 0088; the PDF extractor in the admin): the worker that reads a started import's questions with the model (on by default, every 5 s, one import a tick with a five-minute lease, four questions at a time; an in-process lock, so one api container), the default model preset (`terra`, the default; `luna`; `stand-in`, no model) and where an import's PDF and crops are kept (`data/jobs/pdf-import`, on the `qbank-pdf-import` volume). A real preset needs `OPENAI_API_KEY`, and Start refuses without it; nothing spends on its own. All four commented out in `.env.example`. **Behind the `pdf-question-import` flag, which ships off and stays off here** until the box is scaled: see [Switch the PDF extractor on](#switch-the-pdf-extractor-on) |
 | `LEARNING_CONTENT_QUEUE_ENABLED`, `LEARNING_CONTENT_QUEUE_INTERVAL_MS`, `LEARNING_CONTENT_DIR` | `.env`, **optional** | Learning content (qbank-api decision 0093): the drafting runs' worker (on by default, every 5 s; one api container) and where each note's pictures and published PDF and text edition are kept (`data/learning-content`, on the `qbank-learning-content` volume). A drafting run calls OpenAI with `OPENAI_API_KEY` only when a person starts one. All three commented out in `.env.example`. **Behind the `learning-content` flag, which ships off and stays off here** until the owner switches it on: see [Switch learning content on](#switch-learning-content-on) |
+| `LEARNING_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | `.env`, **optional** | Where published learning notes' files go (qbank-api's Phase 7b): `local` (the volume, the default) or `r2`, a private Cloudflare R2 bucket reached with the four keys; any missing and the API logs it and keeps to the disk. `R2_ENDPOINT` is only for an S3 stand-in. All commented out in `.env.example`. See [Learning content's files on Cloudflare R2](#learning-contents-files-on-cloudflare-r2) |
 | `QUESTION_INTELLIGENCE_CONCEPT_MODEL` | `.env`, **optional** | The concepts stage's default model preset (qbank-api rebuild Phase 9), by preset id (`concept-luna`, `concept-terra-first`) or model name. Unset, a concepts run uses GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset: nothing calls a model on its own. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 
 > ⚠ **Leaving `OTP_PROVIDER` out disables learner sign-in.** The API's code
@@ -1022,10 +1023,58 @@ GB, or move the API to its own, before staff draft and publish here. Then:
 4. **Watch the first drawing** on `GET /api/health/load` (superadmin) and
    `docker stats`.
 
-Published files move to Cloudflare R2 in the roadmap's Phase 7b (a private
-bucket, its keys in `.env`, commented out until then); drafts stay on the
+Published files can go to Cloudflare R2 instead (below); drafts stay on the
 volume. Switching the flag off hides the menu and refuses the routes at once;
 the notes and their files stay.
+
+## Learning content's files on Cloudflare R2
+
+With `LEARNING_STORAGE=r2` (qbank-api's learning content roadmap, Phase 7b),
+a published note's PDF, text edition and the pictures its published copy
+shows go to a **private** R2 bucket under `learning/<noteId>/v<version>/`, one
+prefix a publish, so a republish never overwrites the copy before it. The API
+reads them back for staff over R2's S3 address with its keys; nothing in the
+bucket is public, and no DNS changes (a public host comes with delivery to
+learners). Drafts and the editor's pictures stay on the `qbank-learning-content`
+volume. The seed bundle's note files go to `backup/v<N>/<noteId>/` in the same
+bucket. At our size R2 is inside its free allowance (10 GB stored, a million
+writes and ten million reads a month; no charge for downloads).
+
+**The owner's steps, once:**
+
+1. **A Cloudflare account** at dash.cloudflare.com, and **R2** switched on
+   under Storage & databases › R2 (Cloudflare may ask for a payment method
+   even inside the free allowance).
+2. **The bucket:** Create bucket, name `qfoundry-learning`, location
+   Automatic, Standard storage. Leave Public access off and the r2.dev address
+   off.
+3. **Its token:** R2 › Manage API tokens › Create API token, permission
+   **Object Read & Write**, applied to **that bucket only**, no expiry or one you
+   will remember. Copy the **Access Key ID** and **Secret Access Key** shown
+   once, and the **account ID** (the R2 overview page, also in the S3 address
+   `https://<account id>.r2.cloudflarestorage.com`).
+4. **The server's `.env`:** uncomment and fill `LEARNING_STORAGE=r2`,
+   `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_BUCKET=qfoundry-learning`. Leave `R2_ENDPOINT` unset. Treat the secret
+   like the OpenAI key.
+5. **Deploy the API.** Its log says `Published learning notes go to the bucket
+   qfoundry-learning`; a warning naming a key means one is missing, and the
+   API keeps to the disk.
+6. **Move what was published before** (safe to run again; a dry run first):
+
+   ```bash
+   docker compose -f compose.prod.yml -p qbank exec api node dist/scripts/lc-storage-sync.js --dry-run
+   docker compose -f compose.prod.yml -p qbank exec api node dist/scripts/lc-storage-sync.js
+   ```
+
+7. **On the owner's PC**, the same four keys in `qbank-api/.env` (or the
+   stack's `.env.local`) make `pnpm run lc:export` put the bundle's files in
+   `backup/` and take `data/dumb/learning-content/` out of the tree: commit
+   that removal, and the next seed reads the files back from the bucket.
+
+**Rehearse it locally first** with the stand-in: `./scripts/local.sh --profile
+s3 up -d` starts SeaweedFS's S3 gateway beside the stack, and the stand-in
+values in `.env.local.example` point the API at it.
 
 ## Switch Telegram on
 
