@@ -238,6 +238,19 @@ async function importContent(token) {
         `(${qi.keyChecksExisting} already there), decided merges added ${qi.conceptMergesAdded} of ${qi.conceptMergesInFile}.`,
     )
   }
+  // Learning content's bundle (decision 0093, Phase 9): restored last, its
+  // people and cited facts matched again, its files copied back from backup/.
+  const lc = result.learning
+  if (lc) {
+    const r = lc.rows ?? {}
+    const n = (c) => `${r[c]?.added ?? 0} of ${r[c]?.inFile ?? 0}`
+    log(
+      `Learning content v${lc.version}: plans ${n('learning_note_plans')}, notes ${n('learning_notes')}, ` +
+        `pictures ${n('learning_assets')}, runs ${n('learning_runs')} added; facts matched ${lc.factsMatched} ` +
+        `(${lc.factsUnmatched} not), people matched ${lc.peopleMatched} (${lc.peopleUnmatched} not); ` +
+        `files ${lc.filesThere} there, ${lc.filesRestored} copied back, ${lc.filesMissing} missing.`,
+    )
+  }
 }
 
 async function main() {
