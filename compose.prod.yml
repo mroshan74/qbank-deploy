@@ -63,6 +63,12 @@ services:
       # default). With r2 they go to the private bucket and this stays empty.
       # Behind the `learning-content` flag, which stays off here.
       - learning_content:/app/data/learning-content/store
+      # Question paper PDFs drawn lately (qbank-api decision 0095): each
+      # published paper's clean file, named by a hash of what it prints, the
+      # least recently used dropped first at PAPER_FILES_MAX_MB (500). A cache:
+      # every file can be drawn again, so losing the volume costs redraws only.
+      # Kept so a deploy does not make every first reader wait for a redraw.
+      - paper_files:/app/data/paper-files
     healthcheck:
       # readyz, not healthz: a process that is up but cannot reach Mongo is not
       # a deploy that worked. Alpine ships BusyBox wget, which exits non-zero on
@@ -265,6 +271,8 @@ volumes:
     name: qbank-pdf-import
   learning_content:
     name: qbank-learning-content
+  paper_files:
+    name: qbank-paper-files
 
 networks:
   # Created and owned by the Traefik stack (compose.traefik.yml), which must

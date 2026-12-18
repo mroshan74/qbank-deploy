@@ -152,10 +152,23 @@ done
 Expect: three identical `ETag:` lines. A different one on a host means its `/api` reaches a different API. The switches themselves are in the admin at Manage > Feature flags; see `README.md`, "Switch a feature on or off".
 
 ```bash
-# the PDF faces, including the one with spaces in its name
+# the screen fonts, including the one with spaces in its name. Paper PDFs are
+# drawn by the api from its own fonts (decision 0095); these are for the screen
 for svc in web learner; do
   docker compose -f compose.prod.yml -p qbank exec -T $svc \
     wget -S -q -O /dev/null "http://127.0.0.1/fonts/Century%20Schoolbook%20Std%20Regular.otf"
+done
+
+# the learner's four faces, all of its set
+for face in "Century%20Schoolbook%20Std%20Bold.otf" MANDARAM.ttf Mandaram-Bold.ttf; do
+  docker compose -f compose.prod.yml -p qbank exec -T learner \
+    wget -S -q -O /dev/null "http://127.0.0.1/fonts/$face"
+done
+
+# the admin's editor faces beyond those four, and one learning-note PDF face
+for face in AnjaliOldLipi-Regular.ttf Manjari-Regular.ttf note-pdf/Manjari-Regular.ttf; do
+  docker compose -f compose.prod.yml -p qbank exec -T web \
+    wget -S -q -O /dev/null "http://127.0.0.1/fonts/$face"
 done
 
 # a missing face must 404, never 200 with index.html
@@ -163,9 +176,9 @@ docker compose -f compose.prod.yml -p qbank exec -T web \
   wget -S -q -O /dev/null "http://127.0.0.1/fonts/no-such-face.otf"
 ```
 
-Expect: `200 OK` with `Content-Type: font/otf` for the first, `404` for the second.
-A 200 on the second means the `/fonts/` block is missing and every Malayalam
-export will fail several layers away from the cause.
+Expect: `200 OK` with a `font/otf` or `font/ttf` type for every face, `404` for
+the missing one. A 200 there means the `/fonts/` block is missing, and
+questions on screen fall back to another face.
 
 The writer ships its own, smaller set: `MANDARAM.ttf` and `NotoSansMalayalam.ttf`
 only, no Century Schoolbook and no bold cut, so `Mandaram-Bold.ttf` is *meant*
@@ -184,7 +197,7 @@ Then in a browser:
 
 - `https://<HOMEPAGE_HOST>` — the marketing site renders; `curl -sI https://www.<HOMEPAGE_HOST>/` answers `301` with a `Location:` on the apex; the Sign in to Studio link opens `https://<ADMIN_HOST>`.
 - `https://<ADMIN_HOST>` — lands on `/login` (the root redirects there for a visitor); sign in as the seeded superadmin, set a new password when prompted, confirm the taxonomy page shows subjects and the exam papers list shows 163.
-- `https://<LEARNER_HOST>` — sign in by mobile number, open a paper, download it, and confirm the Malayalam renders.
+- `https://<LEARNER_HOST>` — sign in by mobile number, open a paper, download it (the api draws the file), and confirm the Malayalam renders and copies out of the PDF.
 - `https://<WRITER_HOST>` — create a `writer` account in the admin and assign it a draft exam paper; sign in with it, open the paper, add a question, and confirm the Malayalam renders. Also check the writer's Malayalam face: `docker compose -f compose.prod.yml -p qbank exec -T writer wget -S -q -O /dev/null http://127.0.0.1/fonts/MANDARAM.ttf` answers `200` with `font/ttf`.
 
 ### Paper lifecycle audit (once, when the decision 0040 build first goes out)
@@ -194,6 +207,14 @@ Read-only report of published papers with no questions and stale question counts
 ```bash
 docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/audit-paper-lifecycle.js
 docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/audit-paper-lifecycle.js --apply
+```
+
+### Server-drawn paper PDFs (once, before the decision 0095 build first goes out)
+
+Measure the box with the API image you are about to deploy, before deploying it; how to read the figures: README, "Measure the server for paper PDFs". Then deploy the API first, and the admin and the learner straight after it (the old download routes are gone).
+
+```bash
+./scripts/measure-paper-pdfs.sh <api image tag>
 ```
 
 ### The question intelligence build (once, when it first goes out)
@@ -280,7 +301,9 @@ docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
 > volume, and OpenAI batch jobs run for minutes to 24 hours with their artefacts
 > on it, the `qbank-pdf-import` volume, with the file and pictures of every
 > open PDF import, and the `qbank-learning-content` volume, with learning
-> content's pictures and published copies while they are kept on disk. It is also **not** a way to reset data: the database is MongoDB Atlas,
+> content's pictures and published copies while they are kept on disk. (The
+> `qbank-paper-files` volume is only a cache of drawn question papers: losing
+> it costs redraws.) It is also **not** a way to reset data: the database is MongoDB Atlas,
 > which no compose command touches. Clear that in Atlas.
 
 > **`latest` is a testing convenience, not the deployment model.** While the tags

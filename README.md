@@ -43,6 +43,7 @@ placeholders.
 | `QUESTION_INTELLIGENCE_EXPLAIN_AUTO_ACCEPT` | `.env`, **optional** | `true` lets the checked rule accept explanations by itself (rebuild Phase 19). Off unless set; switch it on only after the owner's calibration sample has passed (it passed; the owner switched it on for the full run in rebuild Phase 22a). An accepted explanation is written onto its question. Commented out in `.env.example`; `compose.local.yml` passes it through from the shell or a `.env` beside it |
 | `QUESTION_INTELLIGENCE_VERDICT_MODEL` | `.env`, **optional** | The verdict stage's default preset (rebuild Phase 17), by preset id (`verdict-luna`, `verdict-terra-first`) or model name. Unset, GPT-6 Luna with GPT-6.1 Terra for the second try. Read only when a person starts a run without naming a preset. Needs `OPENAI_API_KEY`; commented out in `.env.example` |
 | `PDF_IMPORT_QUEUE_ENABLED`, `PDF_IMPORT_QUEUE_INTERVAL_MS`, `PDF_IMPORT_MODEL`, `PDF_IMPORT_DIR` | `.env`, **optional** | The PDF question import (qbank-api decision 0088; the PDF extractor in the admin): the worker that reads a started import's questions with the model (on by default, every 5 s, one import a tick with a five-minute lease, four questions at a time; an in-process lock, so one api container), the default model preset (`terra`, the default; `luna`; `stand-in`, no model) and where an import's PDF and crops are kept (`data/jobs/pdf-import`, on the `qbank-pdf-import` volume). A real preset needs `OPENAI_API_KEY`, and Start refuses without it; nothing spends on its own. All four commented out in `.env.example`. **Behind the `pdf-question-import` flag, which ships off and stays off here** until the box is scaled: see [Switch the PDF extractor on](#switch-the-pdf-extractor-on) |
+| `PAPER_FILES_DIR`, `PAPER_FILES_MAX_MB` | `.env`, **optional** | Question paper PDFs (qbank-api decision 0095): every paper's PDF is drawn by the API with Typst in a child process inside the api container, and each published paper's clean file is kept here (`data/paper-files`, on the `qbank-paper-files` volume) up to `PAPER_FILES_MAX_MB` (500, about 2,500 papers), the least recently used dropped first. A cache: a file not kept is drawn again, so neither key can fail a download. Both commented out in `.env.example`; the defaults are right. Measure the box first: [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs) |
 | `LEARNING_CONTENT_DIR` | `.env`, **optional** | Learning content (qbank-api decision 0093): where its files are kept on disk while `LEARNING_STORAGE` is `local`, the default: the shared picture library and each publish's own copies (`data/learning-content/store`, on the `qbank-learning-content` volume). Commented out in `.env.example`. **Behind the `learning-content` flag, which ships off and stays off here**: see [Switch learning content on](#switch-learning-content-on) |
 | `LEARNING_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `.env`, **optional** | Where learning content's files go: `local` (the volume, the default) or `r2`, a private Cloudflare R2 bucket reached with the four keys; any missing and the API logs it and keeps to the disk. Staff read a file from the bucket through a presigned address that is the same all the hour and good for up to two hours, which needs a CORS rule on the bucket. All commented out in `.env.example`. See [Learning content's files on Cloudflare R2](#learning-contents-files-on-cloudflare-r2) |
 | `LEARNING_CONTENT_QUEUE_ENABLED`, `LEARNING_CONTENT_QUEUE_INTERVAL_MS`, `LEARNING_CONTENT_BATCH_WATCHDOG_MINUTES`, `LEARNING_CONTENT_JOBS_DIR` | `.env`, **optional** | Learning content's drafting worker (qbank-api decision 0093, the fresh build's Phase 4): on by default (`true`), looking every 5000 ms, it works only the drafting runs a superadmin starts, so it spends nothing by itself; `false` parks started runs. A run's Batch of drafts still unfinished after `LEARNING_CONTENT_BATCH_WATCHDOG_MINUTES` (1440, OpenAI's own 24 hours) is cancelled: what it answered is kept, and the notes it never answered expire until a person drafts them by direct calls from the run's drawer, so nothing is spent at the standard price unless someone chooses it. `LEARNING_CONTENT_JOBS_DIR` (`data/jobs/learning-content`, made by the image, no volume) holds a Batch's input file. All commented out in `.env.example`; leave them. A drafting run needs `OPENAI_API_KEY` |
@@ -88,12 +89,12 @@ placeholders.
                         │     ├─▶ Host(ADMIN_HOST)                        │
                         │     │    web      nginx ── admin SPA            │
                         │     │              ├───── /api/* ──proxy─┐      │
-                        │     │              └───── /fonts/* (PDF faces)  │
+                        │     │              └── /fonts/* (canvas, notes) │
                         │     │                                    │      │
                         │     ├─▶ Host(LEARNER_HOST)               ├─▶ api│
                         │     │    learner  nginx ── learner SPA   │ :5000│
                         │     │              ├───── /api/* ──proxy─┤      │
-                        │     │              └───── /fonts/* (PDF faces)  │
+                        │     │              └───── /fonts/* (screen)     │
                         │     │                                    │      │
                         │     └─▶ Host(WRITER_HOST)                │      │
                         │          writer   nginx ── writer SPA    │      │
@@ -126,6 +127,17 @@ Consequences worth knowing:
   rather than extending it, so it has to name every origin. Adding a third
   frontend without updating it silently drops the others.
 
+**Question paper PDFs are drawn by the api, not the apps** (qbank-api decision
+0095). The api draws every paper's PDF with Typst in a child process inside its
+own container, from fonts baked into its image, and keeps each published
+paper's clean file on the `qbank-paper-files` volume. Each reader's copy is
+stamped with their trace code and recorded as it is sent. So `/fonts/` on the
+app hosts no longer feeds any paper PDF: the admin's serves the faces the paper
+editor's canvas draws on screen, plus `/fonts/note-pdf/`, which learning notes'
+PDFs use (still drawn in the admin's browser, decision 0093); the learner's
+serves the two faces its screen draws questions in; the writer's its Malayalam
+face and a fallback.
+
 ## Repository layout
 
 | File | Purpose |
@@ -144,6 +156,7 @@ Consequences worth knowing:
 | `scripts/deploy.sh` | What CI runs over SSH. One service, one pinned tag |
 | `scripts/deploy-latest.sh` | Stop, pull `:latest`, start every service, verify. The manual test-round loop until the pipelines are wired up |
 | `scripts/rollback.sh` | Redeploy an older tag |
+| `scripts/measure-paper-pdfs.sh` | Measures, on the server, how question paper PDFs draw there (qbank-api decision 0095): a throwaway container from an API image, made-up papers, no database. See [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs) |
 | `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Seeds the System organization, the superadmin, the taxonomy, then the bundled papers and questions. Runs *inside* the `api` container — the host never needs Node.js, only Docker |
 | `docs/roadmaps/` | Planned work, one phase at a time. [server-bootstrap-runbook.md](docs/roadmaps/server-bootstrap-runbook.md) is complete; the current server work is Phase 4 of the workspace roadmap [qfoundry-brand-and-hostnames.md](../docs/roadmaps/qfoundry-brand-and-hostnames.md), the first deploy on the new server |
 
@@ -196,7 +209,10 @@ the workspace roadmap `docs/roadmaps/qfoundry-brand-and-hostnames.md`.
 too, `telegram_emoji_cache`, so the admin's preview does not fetch them again
 after every `--build`. So are **PDF imports' files and crops** (decision 0088),
 `pdf_import_jobs`: before it, an api rebuild dropped the pictures of every open
-import, and the reviewer saw drafts with nothing to read them against.
+import, and the reviewer saw drafts with nothing to read them against. And so
+are **question paper PDFs drawn lately** (decision 0095), `paper_files`, so a
+rebuild does not make the first download of every paper wait for a redraw;
+dropping it costs only redraws.
 
 **The PDF extractor runs here, not on the server.** Its flag
 `pdf-question-import` ships off and the seed puts every flag at its default,
@@ -243,14 +259,19 @@ in Phase 6 of `qbank-api/doc/roadmaps/telegram-integration.md`.
 
 > **This stack is the only place three things get tested before a server sees
 > them**, because `pnpm dev` exercises none of them: each SPA's single-origin
-> `/api` proxy (dev is cross-origin to `:5000`); **both** apps' PDF fonts, which
-> are fetched over HTTP at render time from `/fonts/` — including
-> `Century Schoolbook Std Regular.otf`, spaces and all — where a 404 fails every
-> Malayalam export with no CDN fallback; and **whether the images build at all**,
-> since the Dockerfile deliberately sees a narrower file set than a developer
-> machine does. Run it with `--build` after touching either app's `nginx.conf`,
-> `Dockerfile`, or dependency manifests, then download a paper and watch the
-> network tab for the six font requests.
+> `/api` proxy (dev is cross-origin to `:5000`); the **screen fonts** the admin
+> and learner apps fetch over HTTP from `/fonts/` (including
+> `Century Schoolbook Std Regular.otf`, spaces and all), where a 404 leaves
+> questions in a fallback face with no CDN to rescue them, and the admin's
+> `/fonts/note-pdf/` faces, without which a learning note's PDF cannot be drawn;
+> and **whether the images build at all**, since each Dockerfile deliberately
+> sees a narrower file set than a developer machine does. That includes the
+> api's image, which now carries Typst's addon and every face a question paper
+> PDF uses: **paper PDFs are drawn by the api in its own container** (decision
+> 0095), so a paper downloaded here is drawn exactly as the server draws it.
+> Run it with `--build` after touching an app's `nginx.conf`, `Dockerfile`, or
+> dependency manifests, then open a paper on screen, download one from each
+> app, and open the file.
 
 The seed step is idempotent — re-running it creates nothing twice (classifications
 are the exception, see the taxonomy note below). Papers and
@@ -637,6 +658,8 @@ stale.
 > PDF import (qbank-api decision 0088), which a reviewer still has to read;
 > and the `qbank-learning-content` volume, with learning content's pictures and
 > published copies while they are kept on disk (decision 0093).
+> (The `qbank-paper-files` volume, decision 0095, is only a cache of drawn
+> question papers: losing it costs redraws, not data.)
 > It is also **not** a way to reset the database: that is MongoDB Atlas, which no
 > compose command here touches.
 
@@ -982,6 +1005,41 @@ API's other peak, the question-intelligence seed restore, already needs about
 Switching the flag off again hides the menu and refuses the routes at once;
 open imports keep their rows and files for the 30 days.
 
+## Measure the server for paper PDFs
+
+Since `qbank-api` decision 0095 every question paper's PDF is drawn by the API
+with Typst, in a child process inside the `api` container, and the apps draw
+nothing. That moves work from phones onto this box, so measure it once, before
+the first deploy that carries it, and settle whether 2 GB is enough.
+
+On the server, with the API image you are about to deploy:
+
+```bash
+./scripts/measure-paper-pdfs.sh <api image tag>
+```
+
+It runs a throwaway container from that image, held to one CPU and 700 MB,
+with no network: made-up 100-question papers, no database, nothing sent, its
+files removed at the end. The running stack is untouched. About a minute.
+
+How to read what it prints:
+
+| Line | Good | Look again |
+|---|---|---|
+| A new paper drawn, median | under 1 s | over 3 s: the first reader of a new paper waits that long |
+| A reader's copy of a kept paper | under 5 ms | over 20 ms |
+| Ten new papers asked for at once | under 10 s | over 30 s |
+| Peak memory, together | under 500 MB | over 600 MB |
+| Box memory free after | 300 MB or more | under 300 MB: the box needs 4 GB |
+
+If the box is short of memory, the choice is the owner's: 4 GB, or the API on a
+box of its own. Nothing here can make the drawing cheaper than the figures say.
+
+**Deploy order for this change:** the API first, then the admin and the
+learner at once. The API no longer has the old claim, record and upload routes,
+so an app left on its old image cannot download a paper until it is deployed
+too. The `qbank-paper-files` volume is created by the first `up`.
+
 ## Switch learning content on
 
 Learning content (`qbank-api` decision 0093; `qbank-api/doc/roadmaps/learning-content.md`)
@@ -1142,9 +1200,12 @@ Things that are true because of how it works:
   which is Telegram's own limit. A restart in the middle is safe: the run
   resumes, and a question caught mid-send is counted as failed rather than
   posted twice.
-- **The PDF posted to a channel is built in the admin's browser** and passes
-  through the API in memory. nginx's 2 MB request cap on the admin host is the
-  ceiling; the API refuses a file over 1.9 MB with a sentence.
+- **The PDF posted to a channel is drawn by the API** (qbank-api decision
+  0095), stamped with the poster's own trace code and sent straight to
+  Telegram (`POST /api/telegram/posts/document`, a JSON request). Nothing is
+  uploaded from the browser, so nginx's request cap on the admin host no longer
+  limits a paper's size. A learner's copy sent to their own chat, and "This
+  device" inside Telegram, are the API's file in the same way.
 
 ### Premium emoji
 
@@ -1585,10 +1646,61 @@ docker compose -f compose.prod.yml -p qbank exec -T learner \
   wget -q -O- http://127.0.0.1/api/readyz
 ```
 
-**Malayalam PDF exports fail.** The admin and learner SPAs fetch their faces
-from `/fonts/` at render time and neither has a CDN fallback, so a 404 on any of
-them kills every export. There are **six** files in each, and two carry spaces
-in the filename, requested `encodeURI`'d as `%20`. Check both tiers directly:
+**A question paper download fails.** Since qbank-api decision 0095 the api
+draws every paper PDF itself, with Typst in a child process inside its
+container, from faces baked into its image; no app fetches a font for a paper
+any more. Start with the api's log, which names the paper:
+
+```bash
+docker compose -f compose.prod.yml -p qbank logs --since 30m api \
+  | grep -E 'Paper [0-9a-f]{24}:|not drawn ahead|not kept|papers folder|drawing process'
+```
+
+What the lines mean:
+
+- **`Paper <id>: <reason>`**: one drawing of that paper failed. The api tries
+  once more by itself. If the drawing process had died, it draws the same
+  paper again in a new one; otherwise the cause is nearly always one formula
+  Typst will not take, so it draws the paper with every formula printed as its
+  source. A line here with a download that still worked is that second try
+  succeeding: fix the formula in the paper (a correction is a new file) and the
+  next download draws it right.
+- **`The drawing process stopped`**: the child process died (a crash, or killed
+  after a minute stuck on one job). The next job starts a new process by
+  itself, and the papers it was drawing are tried once in it; nothing to
+  restart by hand. If it repeats,
+  look at the box's memory (`free -m`) against the figures from
+  [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs).
+- **`Many papers are being prepared right now`** (the reader's message, a 503):
+  too many different new papers were asked for at once. It clears by itself;
+  drawing on publish keeps it rare.
+- **`A paper was not kept`** or **`The papers folder cannot be used`**: the
+  `qbank-paper-files` volume is full or cannot be written. Downloads still
+  work, every one drawn afresh, so it costs CPU and time, never a failed
+  download. Check it:
+
+  ```bash
+  docker compose -f compose.prod.yml -p qbank exec -T api \
+    sh -c 'df -h /app/data/paper-files; du -sh /app/data/paper-files'
+  ```
+
+  The api keeps the folder under `PAPER_FILES_MAX_MB` (500) itself, so a full
+  folder means the disk is full. The folder is only a cache: emptying it, or
+  removing the volume, costs redraws and nothing else.
+
+A download that fails for every paper right after a deploy is usually an app
+image older than the api: the api no longer has the old claim, record and
+upload routes, so deploy the admin and the learner too.
+
+**Questions show in the wrong face on screen.** The admin and learner SPAs
+fetch the faces they draw questions in from `/fonts/` and neither has a CDN
+fallback, so a 404 leaves the screen in a fallback face (paper PDFs are not
+affected; the api draws those). The **learner** serves **four** files, Century
+Schoolbook Std and Mandaram, regular and bold; the **admin** six, the same four
+plus `AnjaliOldLipi-Regular.ttf` and `Manjari-Regular.ttf` for the paper
+editor's canvas, and under `/fonts/note-pdf/` the faces learning notes' PDFs
+are drawn with in the browser (decision 0093). Two files carry spaces in the
+name, requested `encodeURI`'d as `%20`. Check both tiers directly:
 
 ```bash
 for svc in web learner; do
@@ -1604,9 +1716,8 @@ present under that exact name.
 
 > **Probe for a font that does not exist, too.** Until 2026-08-18 the admin image
 > had no `/fonts/` block at all, so a missing `.otf` face fell through to the SPA
-> catch-all and came back as **`index.html` with a 200**. react-pdf was handed a
-> few kilobytes of HTML and failed deep inside fontkit, pointing nowhere near the
-> cause. Both images now answer `404`:
+> catch-all and came back as **`index.html` with a 200**, which a font loader
+> fails on far from the cause. Both images now answer `404`:
 >
 > ```bash
 > docker compose -f compose.prod.yml -p qbank exec -T web \
@@ -1631,21 +1742,21 @@ done
 ```
 
 **A frontend image fails to build with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`.**
-Its `Dockerfile` is not copying `pnpm-workspace.yaml` and `patches/` into the
-install layer. Both SPAs patch `@react-pdf/layout` with a one-line inline-math
-fix; pnpm 10 declares that in `pnpm-workspace.yaml` and records it in the
-lockfile, so `pnpm install --frozen-lockfile` refuses to proceed without it. The
-install layer needs all four manifests:
+The lockfile records a pnpm setting (a patch, or `pnpm-workspace.yaml`) that the
+`Dockerfile` does not copy into the install layer. Since decision 0095 neither
+SPA patches anything: their one patch, to `@react-pdf/layout`, went with
+react-pdf, and so did `pnpm-workspace.yaml` and `patches/`, so their install
+layer copies `package.json` and `pnpm-lock.yaml` only. If a patch comes back,
+copy both into the install layer with it:
 
 ```dockerfile
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 ```
 
-**Do not "fix" this by dropping `--frozen-lockfile`.** That installs the package
-unpatched, the build goes green, every export succeeds, and every fraction and
-subscript in every paper is silently misplaced by up to 4.49pt. Background:
-[qbank-admin/docs/todos/frontend-image-build-patch-manifests.md](../qbank-admin/docs/todos/frontend-image-build-patch-manifests.md).
+**Do not "fix" this by dropping `--frozen-lockfile`.** That installs the
+package unpatched and the build goes green; the react-pdf patch was how every
+fraction in every paper once came to be misplaced with no error at all.
 
 **`network traefik_proxy declared as external, but could not be found`.** The
 Traefik stack hasn't been started on this server yet — it is what creates that
@@ -1729,8 +1840,9 @@ footer. `GET /api/readyz` also returns the API's `buildId`.
 
 - **Run exactly one `api` container.** The AI-tagging queue worker holds an
   in-process lock, as do the question-intelligence queue and the PDF import's
-  worker; a second replica would double-process the queue. Scaling
-  needs a distributed lock (a Mongo lease document) first. The feature flags
+  worker; a second replica would double-process the queue. The paper PDFs'
+  drawing process and its `qbank-paper-files` folder assume one container
+  too. Scaling needs a distributed lock (a Mongo lease document) first. The feature flags
   assume one container too: a flip from the admin page is applied at once
   only in the process that took the write, and another replica would follow
   at its next 30-second refresh.

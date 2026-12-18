@@ -187,6 +187,9 @@ services:
       # As on the server: learning content's library pictures and each
       # publish's copies survive a rebuild (qbank-api decision 0093, Phase 2).
       - learning_content:/app/data/learning-content/store
+      # As on the server: question paper PDFs drawn lately survive a rebuild
+      # (qbank-api decision 0095). A cache; dropping it only costs redraws.
+      - paper_files:/app/data/paper-files
     # Same probes as compose.prod.yml — this stack only earns its keep if a
     # healthcheck that would fail on the server fails here first.
     healthcheck:
@@ -327,4 +330,5 @@ volumes:
   telegram_avatar_cache:
   pdf_import_jobs:
   learning_content:
+  paper_files:
   s3_stand_in:
