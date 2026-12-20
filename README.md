@@ -348,10 +348,15 @@ taxonomy change ships as a new version rather than an edit to the old one.
 
 > ⚠ **The question seed is classified, and the classifications are locked to
 > one taxonomy revision** (API commit `36b2fd3`, 21 October 2026). Every
-> question in the question seed (`questions.bulk.v3.json` since 2026-11-27,
-> `pscdatabuilder.questions.json` before) carries an AI classification
-> made against the bundled taxonomy `2026-10-21-review-4`, pinned by
-> `pscdatabuilder.classification-manifest.json`. Three things follow:
+> question in the question seed (`questions.bulk.v4.json` since 2026-12-20,
+> `v3` from 2026-11-27, `pscdatabuilder.questions.json` before) that carries
+> an AI classification carries one made against the bundled taxonomy
+> `2026-10-21-review-4`, pinned by `pscdatabuilder.classification-manifest.json`.
+> Since v4 a seed row may also carry none (78 questions, most of them ones the
+> PDF extractor brought in and the classifier has not filed) or a topic-only
+> one (6; qbank-api decision 0051's
+> amendment of 2026-12-20): those seed as they are and the next classifier
+> run files them. Three things follow:
 >
 > - **A fresh database seeds cleanly.** Drop the *whole* database (taxonomy
 >   included) and the script seeds review-4 first, then the content passes. No
