@@ -222,7 +222,7 @@ Remaining steps:
        nano $APP_DIR/.env
      At minimum: HOMEPAGE_HOST, ADMIN_HOST, LEARNER_HOST, WRITER_HOST, MONGODB_URI,
      JWT_SECRET, OPENAI_API_KEY. Set CLIENT_URL to ALL THREE app https:// origins
-     (studio, prep, writer; the homepage makes no API call and is left out),
+     (studio, prep, writer; the homepage uses its own nginx and is left out),
      comma-separated — it replaces the API's fallback list rather than
      extending it.
 

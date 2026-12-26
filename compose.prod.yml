@@ -7,8 +7,8 @@
 # marketing site), ADMIN_HOST to `web` (the staff back office), LEARNER_HOST to
 # `learner` (the learner app) and WRITER_HOST to `writer` (the question writer
 # portal). Each app container serves its own SPA and proxies /api to the shared
-# api container over the internal network; the homepage is static and proxies
-# nothing. The api is never routed directly, so there is no CORS in production
+# api container over the internal network; the homepage passes on two
+# public addresses and nothing else. The api is never routed directly, so there is no CORS in production
 # — but there are four certificates, and every hostname (www. included) must
 # resolve to this server before its first deploy.
 
@@ -191,8 +191,10 @@ services:
       - "traefik.http.routers.writer.tls.certresolver=letsencrypt"
       - "traefik.http.services.writer.loadbalancer.server.port=80"
 
-  # The marketing site (qbank-homepage) at the apex. Static: no /api proxy, no
-  # dependency on the api, and the deploy probe is its own /healthz. One router
+  # The marketing site (qbank-homepage) at the apex. Its nginx passes on two
+  # public addresses to the api (prices and demo requests; decision 0104) and
+  # answers 404 to the rest of /api. It starts and serves without the api, so
+  # there is no depends_on, and the deploy probe is its own /healthz. One router
   # answers both the apex and www., and a middleware sends www. to the apex;
   # Traefik puts both names on one certificate, so the TLS challenge fails for
   # both if either does not resolve here.

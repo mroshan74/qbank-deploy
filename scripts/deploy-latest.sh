@@ -150,7 +150,7 @@ docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" up -d
 # ── 5. Verify through EVERY nginx tier ─────────────────────────────────────
 # Everything restarted, so every proxy is worth proving rather than just one
 # the way a single-service deploy does. The three app tiers are proved through
-# their /api proxy; the homepage has none (a static site) and answers /healthz.
+# their /api proxy; the homepage has no /api/readyz and answers /healthz.
 probe() {
   # 127.0.0.1, NOT localhost: BusyBox wget tries ::1 first and nginx's
   # `listen 80` is IPv4-only, so the localhost form can only ever time out.

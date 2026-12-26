@@ -3,7 +3,7 @@
 Deployment configuration for **QFoundry** — the NestJS API (`qbank-api`)
 and its four React frontends: the staff back office (`qbank-admin`), the
 learner-facing app (`qbank-learner`), the question writer portal
-(`qbank-writer`) and the static marketing site at the apex (`qbank-homepage`).
+(`qbank-writer`) and the marketing site at the apex (`qbank-homepage`).
 
 Infrastructure lives in its own repo on purpose. In the two predecessor
 projects it was buried inside an application repo, and in both cases the copy
@@ -30,7 +30,7 @@ placeholders.
 | `ADMIN_HOST` | `.env` | Staff back-office hostname: `studio.qfoundry.in` |
 | `LEARNER_HOST` | `.env` | Learner-app hostname: `prep.qfoundry.in` |
 | `WRITER_HOST` | `.env` | Writer-portal hostname: `writer.qfoundry.in` |
-| `CLIENT_URL` | `.env` | The API's CORS allow-list. Must name **every** app origin (studio, prep, writer), comma-separated; the homepage makes no API call and is left out |
+| `CLIENT_URL` | `.env` | The API's CORS allow-list. Must name **every** app origin (studio, prep, writer), comma-separated; the homepage calls the API only through its own nginx and is left out |
 | `ACME_EMAIL` | passed to `compose.traefik.yml` | Where Let's Encrypt sends expiry warnings |
 | `REPO_URL` | `scripts/setup-app.sh` | This repo's clone URL, if not `mroshan74/qbank-deploy` |
 | `API_IMAGE` / `WEB_IMAGE` / `LEARNER_IMAGE` / `WRITER_IMAGE` / `HOMEPAGE_IMAGE` | `.env` | GHCR paths, if the owner is not `mroshan74` |
@@ -553,7 +553,8 @@ server where nothing has ever run there is no `web` container yet, so
 proves the api at its own port (`127.0.0.1:5000/api/readyz` inside the api
 container) instead. Every frontend deployed after that is proved through its
 own nginx against an api that is already serving. So the push order on a fresh
-box is **api first**, then the frontends (the homepage needs no api at all);
+box is **api first**, then the frontends (the homepage starts without the api,
+but shows no prices and takes no demo requests until there is one);
 the paste-ready version is [QUICKSTART.md → First deploy on a new
 server](QUICKSTART.md#first-deploy-on-a-new-server-the-qfoundryin-hosts).
 
@@ -581,7 +582,7 @@ step 5, and the api it proxies to is already serving.
    deployed** — the real browser path. `learner` and `writer` deploys are
    verified through their own nginx; `api` and `web` deploys go through `web`
    (or, when no `web` container exists yet, the api is probed at its own port);
-   the `homepage` has no `/api` and is probed at its own `/healthz`
+   the `homepage` has no `/api/readyz` and is probed at its own `/healthz`
 6. prune images older than 7 days, keeping a week of rollback targets
 
 Step 5 normally costs 3–10 seconds: the loop probes once *before* its first
@@ -692,7 +693,7 @@ compose.prod.yml -p qbank ps` reports real status rather than just "Up":
 | `web` | `GET /healthz` on `127.0.0.1:80` | admin nginx is serving (deliberately does not depend on the api) |
 | `learner` | `GET /healthz` on `127.0.0.1:80` | learner nginx is serving (same — independent of the api) |
 | `writer` | `GET /healthz` on `127.0.0.1:80` | writer nginx is serving (same — independent of the api) |
-| `homepage` | `GET /healthz` on `127.0.0.1:80` | the marketing site's nginx is serving (it has no api to depend on) |
+| `homepage` | `GET /healthz` on `127.0.0.1:80` | the marketing site's nginx is serving (deliberately does not depend on the api) |
 
 The api gets a 30s `start_period` for Nest boot plus the first Mongo
 connection; failures inside that window don't count against it.
@@ -1712,10 +1713,11 @@ env var — the app deliberately refuses to boot without `MONGODB_URI` and
 `JWT_SECRET`. Check `docker compose -f compose.prod.yml -p qbank logs api`.
 
 **502 on `/api` while the api container is healthy.** Applies to `web`,
-`learner` and `writer` alike (the homepage has no `/api`; it answers 404
-there by design). Their nginx resolves the api by name through Docker's embedded
+`learner` and `writer` alike (and to the homepage's two public addresses,
+`/api/public/plan-prices` and `/api/public/enquiries`; it answers 404 to every
+other one by design). Their nginx resolves the api by name through Docker's embedded
 DNS (`resolver 127.0.0.11` in `qbank-admin/nginx.conf`,
-`qbank-learner/nginx.conf` and `qbank-writer/nginx.conf`) and re-resolves it every 10s, so a recreated
+`qbank-learner/nginx.conf`, `qbank-writer/nginx.conf` and `qbank-homepage/nginx.conf`) and re-resolves it every 10s, so a recreated
 api container with a new IP is picked up on its own. A 502 in the ~10s right
 after a deploy is that DNS cache expiring and is expected — the deploy probe
 retries through it. A *persistent* 502 means the running web image predates that

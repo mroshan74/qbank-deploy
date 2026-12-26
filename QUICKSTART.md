@@ -135,7 +135,7 @@ the database and start from step 3 instead.
 docker compose -f compose.prod.yml -p qbank exec -T web     wget -q -O- http://127.0.0.1/api/readyz
 docker compose -f compose.prod.yml -p qbank exec -T learner wget -q -O- http://127.0.0.1/api/readyz
 docker compose -f compose.prod.yml -p qbank exec -T writer  wget -q -O- http://127.0.0.1/api/readyz
-# the homepage has no /api; it answers its own health probe
+# the homepage passes on two public addresses only; it answers its own health probe
 docker compose -f compose.prod.yml -p qbank exec -T homepage wget -q -O- http://127.0.0.1/healthz
 ```
 
@@ -369,7 +369,7 @@ missing key stops **every** service's deploy, not just the new tier's.
    it does. For the homepage that is **two** records, the apex and `www.`, which
    share one certificate.
 2. **`.env` first:** add the three keys, and, for an app tier, the new origin to
-   `CLIENT_URL` (the homepage makes no API call and is not listed there):
+   `CLIENT_URL` (the homepage calls the API only through its own nginx and is not listed there):
    ```bash
    cd /opt/qbank
    cat >> .env <<'KEYS'

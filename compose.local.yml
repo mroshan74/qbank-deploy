@@ -45,7 +45,7 @@ x-api-env: &api-env
   # extending it, so every origin has to be named here. (Each SPA is
   # same-origin behind its own nginx, so CORS never actually fires here; the
   # list is kept complete so it stays true if that ever changes.) The homepage
-  # (:8083) makes no API call and is deliberately absent.
+  # (:8083) calls the API through its own nginx and is deliberately absent.
   CLIENT_URL: http://localhost:8080,http://localhost:8081,http://localhost:8082
   BUILD_ID: ${BUILD_VERSION:-local}
   # Kept on locally — it is the quickest way to poke at the API by hand.
@@ -274,8 +274,10 @@ services:
       retries: 3
       start_period: 5s
 
-  # The marketing site (qbank-homepage). Static: no /api proxy, no dependency
-  # on the api, probed at its own /healthz.
+  # The marketing site (qbank-homepage). Its nginx passes on two public
+  # addresses to the api (prices and demo requests; decision 0104) and answers
+  # 404 to the rest of /api. It starts and serves without the api, so there is
+  # no depends_on, and it is probed at its own /healthz.
   homepage:
     image: ${HOMEPAGE_IMAGE:-qbank-homepage}:${HOMEPAGE_TAG:-local}
     build:

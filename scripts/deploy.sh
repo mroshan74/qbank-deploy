@@ -8,7 +8,7 @@
 #     web       staff back office      (qbank-admin)
 #     learner   learner-facing app     (qbank-learner)
 #     writer    question writer portal (qbank-writer)
-#     homepage  marketing site         (qbank-homepage, static)
+#     homepage  marketing site         (qbank-homepage)
 #
 # Invoked over SSH by GitHub Actions, and by hand for rollbacks. Safe to run
 # repeatedly; deploying the tag that is already live is a no-op restart.
@@ -147,8 +147,9 @@ docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" up -d --no-deps "$SERVICE"
 # ── 5. Verify. A container that started is not a deploy that worked. ───────
 # Probe through the nginx of the tier just deployed, so a learner or writer
 # deploy is proved through that tier's own proxy rather than the admin's. An
-# api deploy is still proved through `web`, unchanged. The homepage is a static
-# site with no /api proxy, so it is proved at its own /healthz instead.
+# api deploy is still proved through `web`, unchanged. The homepage passes
+# on two public addresses only and works without the api, so it is proved at its
+# own /healthz instead.
 case "$SERVICE" in
   learner|writer) PROBE_SERVICE="$SERVICE"; PROBE_PATH="/api/readyz" ;;
   homepage)       PROBE_SERVICE="$SERVICE"; PROBE_PATH="/healthz" ;;
