@@ -4,10 +4,13 @@
  * profile in each.
  *
  * The app has never been in production, so there is no migration path: a fresh
- * database is seeded from scratch, by three of the API's own scripts in this
- * order, each a process of its own that goes straight to MongoDB (API decision
- * 0103):
+ * database is seeded from scratch, by four of the API's own scripts in this
+ * order, each a process of its own (API decision 0103). The first touches no
+ * database; the rest go straight to MongoDB:
  *
+ *   0. seed-pull         every seed file in the mounted folder checked against
+ *                        the image's list, missing ones fetched from the bucket;
+ *                        stops here, before any write, when one is wrong
  *   1. seed-superadmin   the System organization and the superadmin, at fixed
  *                        _ids; does nothing when they are there
  *   2. apply-taxonomy    the bundled taxonomy, only when its content differs
@@ -52,11 +55,13 @@ function main() {
     )
   }
 
+  log('Checking the seed files...')
+  runScript('seed-pull')
   log('Creating the System organization and superadmin (skipped if present)...')
   runScript('seed-superadmin')
   log('Applying the bundled taxonomy (skipped if it is already the active one)...')
   runScript('apply-taxonomy')
-  log('Seeding the bundled content...')
+  log('Seeding the content...')
   runScript('seed-content')
 
   log('')

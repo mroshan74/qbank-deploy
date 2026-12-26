@@ -61,7 +61,18 @@ Expect: `api` reaches `(healthy)`.
 
 ## 3. Seed everything — one command
 
-System organization, superadmin, taxonomy, then the 163 bundled exam papers and
+The seed files first, once per server: 19 files that are in neither git nor the
+image. With the four `R2_*` keys in `.env` the seed fetches them; without, copy the
+folder over. README, "The seed files".
+
+```bash
+mkdir -p seed-data
+sudo chown 1000:1000 seed-data      # only if `id -u` is not 1000
+# without R2, from a machine that has them, before the chown:
+#   scp qbank-seed-data/*.json <account>@<vps>:/opt/qbank/seed-data/
+```
+
+Then the System organization, superadmin, taxonomy, and the 163 exam papers and
 their 14,858 questions. It runs inside the api image and writes straight to the
 database, so **you never sign in or call the API yourself**. It takes up to
 1.4 GB for about two minutes, so the api is stopped for it.
@@ -75,12 +86,14 @@ docker compose -f compose.prod.yml -p qbank start api
 Expect, on an empty database:
 
 ```
+[seed] Checking the seed files...
+19 seed files (273.1 MB): every one matches the list.
 [seed] Creating the System organization and superadmin (skipped if present)...
 Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
 Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
 [seed] Applying the bundled taxonomy (skipped if it is already the active one)...
 Taxonomy v1 (...) applied: 14 subjects, 69 topics, 623 subtopics.
-[seed] Seeding the bundled content...
+[seed] Seeding the content...
 [seed] Check: papers to create 163, already present 0, questions to add 14858, to refresh 0, not in the files 0.
 [seed] Left out: 75 questions whose papers are not in the paper file (3 papers).
 [seed] Done. Papers created: 163, already present: 0, questions created: 14858, changed: 0, brought back: 0.
@@ -98,7 +111,7 @@ classification review has started.
 
 If it fails with `The seed files changed after the classification manifest was
 written (...)` or `The classification manifest predates the exam paper lock`,
-the image carries seed files whose manifest was not re-hashed. That is fixed in
+the build's manifest was not re-hashed for the seed files it lists. That is fixed in
 the API repo, not on the server: re-hash locally (`pnpm run
 seed:rehash-manifest`), commit, rebuild and deploy.
 
@@ -354,7 +367,7 @@ cd qbank-deploy
 cp -n .env.local.example .env.local                    # once: the local settings, survive every rebuild
 ./scripts/local.sh down -v                             # wipe the database
 ./scripts/local.sh up -d --build
-./scripts/local.sh --profile seed run --rm seed
+./scripts/local.sh --profile seed run --rm seed        # reads ../qbank-seed-data
 # → http://localhost:8080  (admin)
 # → http://localhost:8081  (learner)
 # → http://localhost:8082  (writer)
@@ -458,7 +471,9 @@ docker login ghcr.io                                                            
 #    proved through its own tier's nginx, the way a browser reaches it.
 #    The GHCR packages are private because the repos are; check once.
 
-# 7. Seed the empty database: section 3, the api stopped for it.
+# 7. Seed the empty database: section 3, the api stopped for it. The seed files
+#    must be in seed-data/ or in the server's bucket first.
+mkdir -p seed-data                                     # and the chown of section 3
 docker compose -f compose.prod.yml -p qbank stop api
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
 docker compose -f compose.prod.yml -p qbank start api
@@ -536,6 +551,7 @@ hostnames, so a server that kept its DNS names needs no change.
 | `network traefik_proxy declared as external, but could not be found` | Step 1 was skipped |
 | `deploy.sh api` says `No running web container to probe through` | Informational. Nothing has deployed the admin yet, so the api is proved at its own port; the line disappears after the first `web` deploy |
 | Seed ends in `Killed` or `heap out of memory` | No room for it on the box. Nothing was written: stop the api, run it again, start the api (step 3) |
+| `The seed files in /seed-data are not right` | A file is not the one this build lists. Nothing was written: delete it and run again, or copy the right one (step 3) |
 | `Refusing to import: N questions ... are not in the seed files` | The database is not empty and predates `_id` matching. Clear it and re-run step 3 |
 | `unauthorized` / `denied` pulling an image | No GHCR login on this account, or a fine-grained PAT instead of a classic one with `read:packages` |
 | `manifest unknown` pulling `:latest` | That repo's workflow has never completed a build, so no `:latest` exists yet. Push once, or set that one tag back to a short SHA that does exist |

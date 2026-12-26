@@ -226,8 +226,9 @@ services:
   #
   #   docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
   #
-  # It creates the System organization and the superadmin, applies the bundled
-  # taxonomy, then seeds the bundled papers, questions and results, each a
+  # It checks the seed files, fetching missing ones, creates the System
+  # organization and the superadmin, applies the bundled taxonomy, then seeds the
+  # papers, questions and results, each a
   # script of the api's straight to MongoDB (API decision 0103). Nobody signs
   # in, and the api need not be running. Idempotent, so it is safe to re-run.
   #
@@ -238,15 +239,25 @@ services:
     # The same image the api service resolves, so the bootstrap always matches
     # the build that is actually deployed.
     image: ${API_IMAGE:-ghcr.io/mroshan74/qbank-api}:${API_TAG:?API_TAG is not set in .env}
-    # Supplies MONGODB_URI, SEED_SUPERADMIN_*, SEEDER_DATA_DIR and the file
-    # store's settings: the same file the api container runs on, so the two can
+    # Supplies MONGODB_URI, SEED_SUPERADMIN_* and the file store's settings: the same file the api container runs on, so the two can
     # never disagree about the database. The keys and bots it also names are
     # dropped by the script before anything starts.
     env_file:
       - .env
     environment:
       ADMIN_URL: https://${ADMIN_HOST:?ADMIN_HOST is not set in .env}
+      # Where the folder below is mounted; the one in .env is the server's path.
+      SEED_DATA_DIR: /seed-data
     volumes:
+      # The seed files (API decision 0103): they are in neither the image nor git.
+      # On this service only. Every file is checked against the image's list
+      # before any write, and missing ones are fetched into it from the bucket,
+      # as user 1000 (README, "The seed files").
+      - type: bind
+        source: ${SEED_DATA_DIR:-./seed-data}
+        target: /seed-data
+        bind:
+          create_host_path: true
       - ./scripts/bootstrap.mjs:/bootstrap.mjs:ro
       # The api's own volume: with the files on disk, the seed copies a
       # learning note's missing pictures and PDFs back where the api reads them.

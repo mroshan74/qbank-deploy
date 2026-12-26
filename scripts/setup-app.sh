@@ -265,13 +265,18 @@ $GHCR_STEP
 
   7. Seed the database — one command, on an empty database. It creates the
      System organization and the superadmin, applies the taxonomy, then seeds
-     the bundled exam papers and questions, straight to the database: you never
+     the exam papers and questions, straight to the database: you never
      sign in or call the API yourself. It takes up to 1.4 GB, so the api is
      stopped for it. Idempotent, safe to re-run:
        docker compose -f compose.prod.yml -p qbank stop api
        docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
        docker compose -f compose.prod.yml -p qbank start api
-     Set SEED_SUPERADMIN_USERNAME and SEED_SUPERADMIN_PASSWORD in .env first.
+     Set SEED_SUPERADMIN_USERNAME and SEED_SUPERADMIN_PASSWORD in .env first,
+     and have the seed files ready: they are in neither git nor the image. With
+     the R2_* keys in .env they are fetched into $APP_DIR/seed-data; without,
+     copy them there (README, "The seed files"). The container writes as user
+     1000, so if \`id -u\` is not 1000:
+       mkdir -p $APP_DIR/seed-data && sudo chown 1000:1000 $APP_DIR/seed-data
 
 Steps 4, 6 and 7 are the ones you repeat every time the app is torn down and
 started again. They are collected, with their expected output, in

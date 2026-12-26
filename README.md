@@ -158,7 +158,7 @@ face and a fallback.
 | `scripts/deploy-latest.sh` | Stop, pull `:latest`, start every service, verify. The manual test-round loop until the pipelines are wired up |
 | `scripts/rollback.sh` | Redeploy an older tag |
 | `scripts/measure-paper-pdfs.sh` | Measures, on the server, how question paper PDFs draw there (qbank-api decision 0095): a throwaway container from an API image, made-up papers, no database. See [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs) |
-| `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Seeds the System organization and the superadmin, applies the taxonomy, then seeds the bundled papers and questions. Runs *inside* the `api` image — the host never needs Node.js, only Docker |
+| `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Checks the seed files, seeds the System organization and the superadmin, applies the taxonomy, then seeds the papers and questions. Runs *inside* the `api` image — the host never needs Node.js, only Docker |
 | `docs/roadmaps/` | Planned work, one phase at a time. [server-bootstrap-runbook.md](docs/roadmaps/server-bootstrap-runbook.md) is complete; the current server work is Phase 4 of the workspace roadmap [qfoundry-brand-and-hostnames.md](../docs/roadmaps/qfoundry-brand-and-hostnames.md), the first deploy on the new server |
 
 ---
@@ -178,7 +178,7 @@ cd qbank-deploy
 
 cp .env.local.example .env.local                            # once; uncomment what you need
 ./scripts/local.sh up -d --build                            # builds your working tree
-./scripts/local.sh --profile seed run --rm seed             # first run only
+./scripts/local.sh --profile seed run --rm seed             # first run only; needs the seed files, below
 ```
 
 **The local stack's settings live in `.env.local`** (template `.env.local.example`,
@@ -224,7 +224,7 @@ A real reading needs `OPENAI_API_KEY` in the api container (set in
 every preset calls a model, so a reading always spends (the stand-in that
 read from the text layer for nothing was retired on 2026-12-09). To
 rehearse the server's memory, cap the heap: `NODE_OPTIONS=--max-old-space-size=400`.
-Accepted drafts reach the server through the `data/dumb/` seed export, never a
+Accepted drafts reach the server through the questions seed's export, never a
 direct write (0088, D10).
 
 **The AI classifier's runs are sent from here only when asked.** Its queue is
@@ -273,6 +273,12 @@ in Phase 6 of `qbank-api/doc/roadmaps/telegram-integration.md`.
 > Run it with `--build` after touching an app's `nginx.conf`, `Dockerfile`, or
 > dependency manifests, then open a paper on screen, download one from each
 > app, and open the file.
+
+**The seed files are in no repo and no image** (API decision 0103). The local
+stack reads them from `qbank-seed-data/` beside the repos (`SEED_DATA_DIR` in
+`.env.local` for another place). On a new machine, set the four `R2_*` keys and
+the seed fetches them, or copy the folder from a machine that has it:
+[The seed files](#the-seed-files).
 
 The seed step is idempotent — re-running it creates nothing twice (classifications
 are the exception, see the note on the classified seed below). Papers and
@@ -341,7 +347,7 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 
 > **Question-intelligence results ride the seed too** (qbank-api rebuild
 > Phase 10). When `concepts.bulk.vN.json` and `entities.bulk.vN.json` are in
-> the API image's `data/dumb/` (exported by hand from MongoDB; the collections,
+> the seed folder (exported by hand from MongoDB; the collections,
 > filters and fields are in qbank-api `doc/02-modules.md`, SeederModule), the
 > content step restores the concepts, their reviews and the named entities
 > before the questions, overwriting nothing, and prints
@@ -362,7 +368,7 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 >
 > - **Any database seeds cleanly**, fresh or with an older taxonomy: the script
 >   applies the bundled revision first, then the content passes. No OpenAI spend
->   is involved; the classifications come from the committed file.
+>   is involved; the classifications come from the seed file.
 > - **The content step refuses when the active taxonomy is not the bundled one**
 >   (`The active taxonomy is not the bundled one. Run taxonomy:apply, then
 >   import again`). Nothing is written. The seed step cannot meet it, since it
@@ -379,7 +385,7 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 > **Re-hash in a local API checkout, never on a server** (a manifest rewritten
 > inside the image is lost on the next deploy), with
 > `pnpm run seed:rehash-manifest` (`-- --write --reason "..."` to write), and
-> commit the manifest with the edit. That is free for fields the classifier never saw; an edit it did see
+> commit the manifest with the seed list (`seed:verify -- --write`). That is free for fields the classifier never saw; an edit it did see
 > must be accepted explicitly or re-classified, which costs about USD 50.
 > Details, the exit plan and the image-size options:
 > [qbank-api/doc/taxonomy/local-seed-classification.md](../qbank-api/doc/taxonomy/local-seed-classification.md).
@@ -807,8 +813,8 @@ writer app shows none of it, and nothing else reaches the learner app.
    the API's routes and the run enums on `/api/config`. The writer needs no
    deploy for this feature (its only change is its drift manifest) and the
    learner app needs none.
-3. **The seed restores the paid results.** The api image carries the bundle in
-   `data/dumb/` beside the question seed: concepts, the named options, every
+3. **The seed restores the paid results.** The seed folder holds the bundle
+   beside the question seed ([The seed files](#the-seed-files)): concepts, the named options, every
    question's vector, the model verdicts, explanations, independent answers and
    the matches a person confirmed or rejected, and since decision 0092 the fact
    cards with their vectors, the answer-key checks and the concept merges a
@@ -909,8 +915,8 @@ paid for twice; that is also why a restored bundle costs nothing.
    the explanations put aside on the Explanations page. A rejection is kept,
    and a rejected concept or match is never proposed again.
 6. **Export the bundle** with the commands in `qbank-api/doc/02-modules.md`
-   ("Question-intelligence results are seeded too"), raise each file's
-   version and its `SEED_*_FILE` constant, and check it on a freshly reseeded
+   ("Question-intelligence results are seeded too"), then the steps there under
+   "A new version of a seed file", and check it on a freshly reseeded
    stack: every paid stage's preview must find nothing to send.
 
 ```
@@ -967,8 +973,8 @@ Terra once a person presses Start, and reviewed a question at a time into
 draft questions on a draft original paper. **It ships off and stays off on
 this server** (the `pdf-question-import` flag, `defaultValue: false`): imports
 run on the owner's PC against the local stack, and the accepted questions
-reach this server the way every question does, through the `data/dumb/` seed
-export on the next deploy. With the flag off nothing here renders a page or
+reach this server the way every question does, through a new version of the
+questions seed ([The seed files](#the-seed-files)). With the flag off nothing here renders a page or
 calls a model, the admin shows no menu, and the routes answer `404`.
 
 **What this server already carries** (so a deploy needs nothing): the code and
@@ -1399,14 +1405,19 @@ docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
 docker compose -f compose.prod.yml -p qbank start api
 ```
 
-`./scripts/deploy-latest.sh --seed` does the same three around a refresh. Why
+`./scripts/deploy-latest.sh --seed` does the same three around a refresh, and
+checks and fetches the files before it stops the api. Why
 the api is stopped: [What a seed needs](#what-a-seed-needs).
 
-Three steps, each a script inside the api image that writes straight to MongoDB,
-in this order, because each depends on the one before:
+The seed files must be on the server or in its bucket first: [The seed files](#the-seed-files).
+
+Four steps, each a script inside the api image, in this order, because each
+depends on the one before. The first touches no database; the rest write straight
+to MongoDB:
 
 | # | Step | How |
 |---|---|---|
+| 0 | **The seed files**, each checked against the image's list, missing ones fetched from the bucket. A wrong one stops the run here, with nothing written | `dist/scripts/seed-pull.js` |
 | 1 | The **System organization** at fixed `_id` `6a71ad994b228f7bf76fb570`, then the **superadmin** at fixed `_id` `6a71ad994b228f7bf76fb569` | `dist/scripts/seed-superadmin.js` |
 | 2 | **Taxonomy**, when the bundled one differs from the active version | `dist/scripts/apply-taxonomy.js` |
 | 3 | **163 exam papers and 14,858 questions**, then the exported question-intelligence results and learning content's bundle | `dist/scripts/seed-content.js`, check first, then write |
@@ -1452,6 +1463,57 @@ classification in the admin (the superadmin may clear every question).
 The content run is also validated up front: a bad or duplicated `_id` in the seed
 files, or a paper code belonging to a different paper than the file's `_id` does,
 stops the run with the list of problems and **nothing is written**.
+
+#### The seed files
+
+19 files, 273 MB, in neither git nor the api image (API decision 0103). Three
+things know about them:
+
+| Where | What |
+|---|---|
+| `data/seed-bundle.json` in the api image | The list: each file's name, size and SHA-256. A build seeds only the files it names |
+| The folder `SEED_DATA_DIR` | The files on this machine, mounted on the `seed` service alone. Unset, it is `seed-data/` beside `compose.prod.yml` on a server, and `qbank-seed-data/` beside the repos for the local stack |
+| `seed/` in the private R2 bucket | The copy a missing file is fetched from. Nothing there is ever overwritten |
+
+**On a server, once:**
+
+```bash
+cd /opt/qbank
+mkdir -p seed-data
+id -u                                  # 1000: nothing more to do
+sudo chown 1000:1000 seed-data         # otherwise: the seed container writes as user 1000
+```
+
+Then one of the two:
+
+- **With R2.** The four `R2_*` keys in `.env` ([Learning content's files on
+  Cloudflare R2](#learning-contents-files-on-cloudflare-r2) says how to get
+  them). The seed fetches what is missing, whatever `FILE_STORAGE` says. The
+  server reads **its own** bucket, so the files must have been pushed to that one.
+- **Without R2.** Copy the folder from a machine that has it, before the
+  `chown`: `scp qbank-seed-data/*.json <account>@<vps>:/opt/qbank/seed-data/`
+
+Check or fetch without seeding, the api still running:
+
+```bash
+docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed node dist/scripts/seed-pull.js
+```
+
+**Pushing them** is done on a developer's machine, in `qbank-api` after a build,
+once for each bucket a machine seeds from. The keys come from its `.env.local`,
+and a value given in the shell wins:
+
+```bash
+pnpm run seed:push -- --check                              # names the bucket and what it would upload
+pnpm run seed:push
+R2_BUCKET=qfoundry-learning pnpm run seed:push -- --check  # the server's bucket, if the key may write to it
+```
+
+Push before deploying a build whose list changed. An older build keeps seeding
+from its own versions, which stay in the bucket.
+
+Normal deploys never read these files. The folder and the bucket are the only
+places a new version is kept, so push after every export.
 
 #### What a seed needs
 
@@ -1887,6 +1949,13 @@ retry the app stack.
 for it. It dies in its check, before anything is written, so nothing needs
 undoing: stop the api, run the seed again, start the api
 ([What a seed needs](#what-a-seed-needs)).
+
+**The seed stops at `The seed files in /seed-data are not right`.** A file is not
+the one this build lists: cut short in a copy, changed by hand, or another
+version. Nothing was written. Delete the file it names and run again to fetch it,
+or copy the right one ([The seed files](#the-seed-files)). `cannot be written to`
+is the folder's owner: the `chown` there. `is not in the bucket` means the files
+were never pushed to the bucket this server reads.
 
 **The seed run cannot reach MongoDB.** The seed reads `MONGODB_URI` from the same
 `.env` as the api, so if the api answers, the address is right. `compose.prod.yml`

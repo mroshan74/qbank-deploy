@@ -133,7 +133,6 @@ x-api-env: &api-env
   # To see it send, point one at the probe's stand-in.
   OPS_ERROR_DSN_SELF: ${OPS_ERROR_DSN_SELF:-}
   OPS_ERROR_DSN_CLOUD: ${OPS_ERROR_DSN_CLOUD:-}
-  SEEDER_DATA_DIR: data
   SEED_SUPERADMIN_USERNAME: ${SEED_SUPERADMIN_USERNAME:-superadmin}
   SEED_SUPERADMIN_PASSWORD: ${SEED_SUPERADMIN_PASSWORD:-ChangeMe123!}
 
@@ -303,8 +302,8 @@ services:
       - ./scripts/s3-stand-in.json:/etc/seaweedfs/s3.json:ro
       - s3_stand_in:/data
 
-  # One-shot bootstrap: System organization + superadmin, taxonomy, then the
-  # bundled papers, questions and results, straight to MongoDB. Idempotent,
+  # One-shot bootstrap: the seed files checked, then the System organization +
+  # superadmin, taxonomy, and the papers, questions and results, straight to MongoDB. Idempotent,
   # safe to re-run, and the api need not be up.
   seed:
     profiles: [seed]
@@ -316,7 +315,17 @@ services:
     environment:
       <<: *api-env
       ADMIN_URL: http://localhost:${WEB_PORT:-8080}
+      # Where the folder below is mounted; the one in .env.local is this
+      # machine's own path.
+      SEED_DATA_DIR: /seed-data
     volumes:
+      # The seed files (API decision 0103), on this service only. Checked before
+      # any write; missing ones are fetched into it from the bucket.
+      - type: bind
+        source: ${SEED_DATA_DIR:-../qbank-seed-data}
+        target: /seed-data
+        bind:
+          create_host_path: true
       - ./scripts/bootstrap.mjs:/bootstrap.mjs:ro
       # As on the server: where the api reads learning content's files.
       - learning_content:/app/data/learning-content/store
