@@ -12,29 +12,24 @@
  *      there, and warns without creating a second account if a superadmin
  *      exists under a different _id). Written straight to MongoDB; the API does
  *      not need to be up for this step
- *   2. wait for the API to report ready
- *   3. sign in, and seed the taxonomy if the database has none
- *   4. run the content seeder over the bundled exam-paper JSON
+ *   2. apply the bundled taxonomy, only when its content differs from the
+ *      active version (API decision 0103, D1). Also straight to MongoDB
+ *   3. wait for the API to report ready
+ *   4. sign in, and run the content seeder over the bundled exam-paper JSON
  *
- * Steps 3 and 4 talk to the API over the compose network (`api:5000`), never
- * over the public internet: whoever runs this makes no API call of their own
- * and needs no token.
+ * Step 4 talks to the API over the compose network (`api:5000`), never over
+ * the public internet: whoever runs this makes no API call of their own and
+ * needs no token.
  *
  * Safe to re-run at any time. The content seeder upserts papers and questions
  * against the _id in the seed files, so a repeat run refreshes existing rows
  * rather than duplicating them.
  *
- * Two guards, because two things here are not idempotent by themselves:
- *
- *   - Step 3. `POST /api/taxonomy/seed` mints a NEW version on every call and
- *     activates it, so a bare re-run would pile up v1, v2, v3... This reads
- *     `GET /api/taxonomy/versions` first and seeds only into an empty list.
- *     Set SEED_TAXONOMY_FORCE=1 to add a version deliberately.
- *   - Step 4 always runs a check first and refuses the write if the check
- *     reports questions the seed files do not account for. That is the signal
- *     of a database seeded by the pre-_id-matching seeder, where a real import
- *     would insert a second copy of the whole corpus. Set SEED_FORCE=1 to
- *     import anyway.
+ * One guard: step 4 always runs a check first and refuses the write if the
+ * check reports questions the seed files do not account for. That is the signal
+ * of a database seeded by the pre-_id-matching seeder, where a real import
+ * would insert a second copy of the whole corpus. Set SEED_FORCE=1 to import
+ * anyway.
  *
  * Runs inside the API image, so it has `dist/scripts/` and Node 22's global
  * fetch. No extra dependencies.
@@ -48,7 +43,6 @@ const ADMIN_URL = process.env.ADMIN_URL ?? 'http://localhost:8080'
 const USERNAME = process.env.SEED_SUPERADMIN_USERNAME
 const PASSWORD = process.env.SEED_SUPERADMIN_PASSWORD
 const FORCE = process.env.SEED_FORCE === '1'
-const TAXONOMY_FORCE = process.env.SEED_TAXONOMY_FORCE === '1'
 // Seed every question with no classification, so a first classifier run
 // classifies the whole bank (AI classifier rework, Phase 10, D34). For a
 // fresh database: a question already there keeps what it has.
@@ -56,9 +50,10 @@ const WITHOUT_CLASSIFICATION = process.env.SEED_WITHOUT_CLASSIFICATION === '1'
 
 const log = (msg) => console.log(`[seed] ${msg}`)
 
-function seedSuperadmin() {
-  log('Creating the System organization and superadmin (skipped if present)...')
-  execFileSync('node', ['/app/dist/scripts/seed-superadmin.js'], {
+// One of the API's own scripts, as a process of its own: straight to MongoDB,
+// its output passed through, and a failure stops the bootstrap.
+function runScript(name) {
+  execFileSync('node', [`/app/dist/scripts/${name}.js`], {
     stdio: 'inherit',
     cwd: '/app',
   })
@@ -120,34 +115,6 @@ async function api(token, method, path, body) {
     throw new Error(`${method} ${path} failed (${res.status}): ${text}`)
   }
   return text ? JSON.parse(text) : null
-}
-
-async function seedTaxonomy(token) {
-  const { data: versions = [] } = await api(token, 'GET', '/api/taxonomy/versions')
-
-  if (versions.length > 0 && !TAXONOMY_FORCE) {
-    const active = versions.find((v) => v.isActive)
-    log(
-      `Taxonomy already seeded: ${versions.length} version(s), active v${active?.version ?? 'none'}. Skipped.`,
-    )
-    log('Set SEED_TAXONOMY_FORCE=1 to add a version from the bundled file anyway.')
-    return
-  }
-
-  if (versions.length > 0) {
-    log(`SEED_TAXONOMY_FORCE=1: adding a version on top of the existing ${versions.length}.`)
-  }
-
-  log('Seeding the taxonomy from the bundled file...')
-  const created = await api(token, 'POST', '/api/taxonomy/seed', {
-    activate: true,
-    changeSummary: 'Seeded by the deploy bootstrap',
-  })
-
-  log(
-    `Taxonomy v${created.version} is active: ${created.subjectCount} subjects, ` +
-      `${created.topicCount} topics, ${created.subtopicCount} subtopics.`,
-  )
 }
 
 async function runSeeder(token, dryRun) {
@@ -260,10 +227,12 @@ async function main() {
     )
   }
 
-  seedSuperadmin()
+  log('Creating the System organization and superadmin (skipped if present)...')
+  runScript('seed-superadmin')
+  log('Applying the bundled taxonomy (skipped if it is already the active one)...')
+  runScript('apply-taxonomy')
   await waitForApi()
   const token = await login()
-  await seedTaxonomy(token)
   await checkContent(token)
   await importContent(token)
 

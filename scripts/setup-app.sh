@@ -264,8 +264,8 @@ $GHCR_STEP
        docker compose -f compose.prod.yml -p qbank up -d
 
   7. Seed the database — one command, on an empty database. It creates the
-     System organization and the superadmin, waits for the api, then seeds the
-     taxonomy and imports the bundled exam papers and questions. It runs inside
+     System organization and the superadmin, applies the taxonomy, waits for the
+     api, then imports the bundled exam papers and questions. It runs inside
      the api image and talks to api:5000 over the internal network, so you never
      sign in or call the API yourself. Idempotent, safe to re-run:
        docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed

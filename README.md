@@ -158,7 +158,7 @@ face and a fallback.
 | `scripts/deploy-latest.sh` | Stop, pull `:latest`, start every service, verify. The manual test-round loop until the pipelines are wired up |
 | `scripts/rollback.sh` | Redeploy an older tag |
 | `scripts/measure-paper-pdfs.sh` | Measures, on the server, how question paper PDFs draw there (qbank-api decision 0095): a throwaway container from an API image, made-up papers, no database. See [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs) |
-| `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Seeds the System organization, the superadmin, the taxonomy, then the bundled papers and questions. Runs *inside* the `api` container — the host never needs Node.js, only Docker |
+| `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Seeds the System organization and the superadmin, applies the taxonomy, then imports the bundled papers and questions. Runs *inside* the `api` container — the host never needs Node.js, only Docker |
 | `docs/roadmaps/` | Planned work, one phase at a time. [server-bootstrap-runbook.md](docs/roadmaps/server-bootstrap-runbook.md) is complete; the current server work is Phase 4 of the workspace roadmap [qfoundry-brand-and-hostnames.md](../docs/roadmaps/qfoundry-brand-and-hostnames.md), the first deploy on the new server |
 
 ---
@@ -275,7 +275,7 @@ in Phase 6 of `qbank-api/doc/roadmaps/telegram-integration.md`.
 > app, and open the file.
 
 The seed step is idempotent — re-running it creates nothing twice (classifications
-are the exception, see the taxonomy note below). Papers and
+are the exception, see the note on the classified seed below). Papers and
 questions are matched against the `_id` in the seed files, so a repeat run
 **updates** the rows that are already there instead of skipping or duplicating
 them. That makes re-running the `seed` profile the way to pick up a correction
@@ -328,14 +328,12 @@ installed, only Docker. The **same script and the same profile exist in
 `compose.prod.yml`**, so a server is seeded by the command this section
 rehearses, not by a different one.
 
-**Taxonomy is the one part that is not idempotent by itself, so the script
-guards it.** `POST /api/taxonomy/seed` mints a *new* version on every call and
-activates it, which on a re-run would leave you with v1, v2, v3… The script
-therefore reads `GET /api/taxonomy/versions` first and seeds only into an empty
-list, reporting `Taxonomy already seeded: N version(s), active vN. Skipped.`
-otherwise. `SEED_TAXONOMY_FORCE=1` adds one deliberately — which is what you
-want after editing `src/taxonomy/data/taxonomy-seed.json` in the API, since a
-taxonomy change ships as a new version rather than an edit to the old one.
+**The taxonomy is applied by a script of its own** (`dist/scripts/apply-taxonomy.js`,
+API decision 0103): it compares the bundled `src/taxonomy/data/taxonomy-seed.json`
+with the active version and writes a new one only when the content differs, so
+every run after the first reports `Taxonomy v1 (...) is already the bundled one
+... Nothing written.` An edited file is applied by the next seed run, or on its
+own: see [Changing the taxonomy](#changing-the-taxonomy).
 
 > **Question-intelligence results ride the seed too** (qbank-api rebuild
 > Phase 10). When `concepts.bulk.vN.json` and `entities.bulk.vN.json` are in
@@ -358,15 +356,13 @@ taxonomy change ships as a new version rather than an edit to the old one.
 > amendment of 2026-12-20): those seed as they are and the next classifier
 > run files them. Three things follow:
 >
-> - **A fresh database seeds cleanly.** Drop the *whole* database (taxonomy
->   included) and the script seeds review-4 first, then the content passes. No
->   OpenAI spend is involved; the classifications come from the committed file.
-> - **An existing database with an older taxonomy refuses the content step**
->   with `Seed classifications were rejected before any writes: Activate the
->   matching bundled taxonomy before importing classified questions`. Nothing is
->   written. Dropping only `questions` and `exampapers` (the reset above) does
->   not help, because the old taxonomy survives. Re-run once with
->   `SEED_TAXONOMY_FORCE=1` to add and activate the bundled revision.
+> - **Any database seeds cleanly**, fresh or with an older taxonomy: the script
+>   applies the bundled revision first, then the content passes. No OpenAI spend
+>   is involved; the classifications come from the committed file.
+> - **The content step refuses when the active taxonomy is not the bundled one**
+>   (`The active taxonomy is not the bundled one. Run taxonomy:apply, then
+>   import again`). Nothing is written. The seed step cannot meet it, since it
+>   applies the taxonomy first; the admin's Seed Data page can.
 > - **A re-run overwrites classification reviews.** Papers and question content
 >   stay idempotent, but every question's classification is replaced with the
 >   seed's, including decisions a reviewer made in the admin app. Once reviews
@@ -379,10 +375,8 @@ taxonomy change ships as a new version rather than an edit to the old one.
 > **Re-hash in a local API checkout, never on a server** (writes are off there),
 > with `POST /api/seeder/manifest/rehash`, and commit the manifest with the
 > edit. That is free for fields the classifier never saw; an edit it did see
-> must be accepted explicitly or re-classified, which costs about USD 50. A
-> taxonomy edit that changes labels, scope, tags, rules or the revision still
-> needs `SEED_TAXONOMY_FORCE=1` on an existing database, as the paragraph above
-> describes. Details, the exit plan and the image-size options:
+> must be accepted explicitly or re-classified, which costs about USD 50.
+> Details, the exit plan and the image-size options:
 > [qbank-api/doc/taxonomy/local-seed-classification.md](../qbank-api/doc/taxonomy/local-seed-classification.md).
 
 To run an exact published build instead of your working tree:
@@ -1406,11 +1400,11 @@ Four steps, in this order, because each depends on the one before:
 | # | Step | How |
 |---|---|---|
 | 1 | The **System organization** at fixed `_id` `6a71ad994b228f7bf76fb570`, then the **superadmin** at fixed `_id` `6a71ad994b228f7bf76fb569` | `dist/scripts/seed-superadmin.js`, straight to MongoDB. The API does not need to be up |
-| 2 | Wait for `GET /api/readyz` | polled over the internal network |
-| 3 | **Taxonomy**, if the database has none | `POST /api/taxonomy/seed` |
+| 2 | **Taxonomy**, when the bundled one differs from the active version | `dist/scripts/apply-taxonomy.js`, straight to MongoDB |
+| 3 | Wait for `GET /api/readyz` | polled over the internal network |
 | 4 | **163 exam papers and 14,868 questions** | `POST /api/seeder/import`, check first, then write |
 
-**Steps 3 and 4 go over the compose network to `api:5000`, so nobody signs in or
+**Step 4 goes over the compose network to `api:5000`, so nobody signs in or
 calls the API by hand.** That is the whole point of the profile: the previous
 procedure was to obtain a token and POST the seeder yourself, and it was easy to
 do against the wrong host.
@@ -1428,10 +1422,6 @@ reports a skip or a zero.
 
 **What is not idempotent, and how it is handled:**
 
-- **Taxonomy.** `POST /api/taxonomy/seed` mints a new version on every call and
-  activates it. The script reads `GET /api/taxonomy/versions` first and seeds
-  only into an empty list. `SEED_TAXONOMY_FORCE=1` adds one deliberately, which
-  is what you want after the API's bundled `taxonomy-seed.json` changes.
 - **Content, on a database that predates `_id` matching.** `dryRun` runs first
   and the script refuses the write when `questionsUnmatchedCount` is non-zero,
   because importing would insert a second copy of every question. `SEED_FORCE=1`
@@ -1443,7 +1433,7 @@ reports a skip or a zero.
 classification (the bootstrap sends `withoutClassification: true` to
 `POST /api/seeder/import`), so a first classifier run classifies the whole
 bank. It is for a **fresh** database: a question already there keeps what it
-has. Passed inline like the two above, never in `.env`:
+has. Passed inline like the one above, never in `.env`:
 
 ```bash
 docker compose -f compose.local.yml --profile seed run --rm -e SEED_WITHOUT_CLASSIFICATION=1 seed
@@ -1468,6 +1458,43 @@ example, repairing a superadmin whose organization link is wrong:
 docker compose -f compose.prod.yml -p qbank run --rm \
   api node dist/scripts/seed-superadmin.js
 ```
+
+### Changing the taxonomy
+
+The taxonomy (subjects, topics, subtopics, levels and the classifier's rules)
+comes from the API's code alone, `src/taxonomy/data/taxonomy-seed.json` in
+`qbank-api` (API decision 0103). The admin shows it and nothing edits it there.
+**A deploy does not apply it**: until the command below runs, the database keeps
+the version it has.
+
+To update it:
+
+1. In a local `qbank-api`, edit the file and give `meta.version` a new name.
+   Build, then re-hash the seed manifest (`POST /api/seeder/manifest/rehash`),
+   or the next content seed refuses. Try it on the local stack, then commit both
+   files.
+2. Deploy the api.
+3. Apply it, in the running api container:
+
+   ```bash
+   docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/apply-taxonomy.js
+   ```
+
+   It prints `Taxonomy v2 (...) applied in place of v1 (...)` and, when nodes
+   were removed, their ids and how many questions are still filed under them. A
+   file whose content is already active writes nothing, and a broken one is
+   refused before any write. The seed step runs the same script first.
+
+The running api reads the new version at once; an admin tab already open takes it
+on its next reload. A question keeps its filing, and the version it was filed
+against, until it is classified again.
+
+To go back, restore the older file in code (`git revert`, or `git checkout
+<commit> -- src/taxonomy/data/taxonomy-seed.json` with the manifest re-hashed)
+and repeat steps 2 and 3. That adds a new version holding the old content; no
+version is ever edited or deleted. Rolling back only the api image does the same
+once the command is run in it, as long as that image has the script (builds from
+the admin cleanup's Phase 6 on).
 
 ---
 

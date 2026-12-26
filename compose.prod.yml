@@ -226,10 +226,10 @@ services:
   #
   #   docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
   #
-  # It creates the System organization and the superadmin (straight to MongoDB),
-  # waits for the api, then seeds the taxonomy and imports the bundled exam
-  # papers and questions over the internal network. Nobody has to sign in or
-  # call the API by hand. Idempotent, so it is safe to re-run.
+  # It creates the System organization and the superadmin and applies the
+  # bundled taxonomy (straight to MongoDB), waits for the api, then imports the
+  # bundled exam papers and questions over the internal network. Nobody has to
+  # sign in or call the API by hand. Idempotent, so it is safe to re-run.
   #
   # It does NOT clear anything. Starting a fresh MVP round means emptying the
   # Atlas database yourself first; there is no mongo container here to wipe.

@@ -73,13 +73,13 @@ Expect, on an empty database:
 
 ```
 [seed] Creating the System organization and superadmin (skipped if present)...
-[seed] Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
-[seed] Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
+Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
+Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
+[seed] Applying the bundled taxonomy (skipped if it is already the active one)...
+Taxonomy v1 (...) applied: 14 subjects, 69 topics, 623 subtopics.
 [seed] Waiting for http://api:5000/api/readyz ...
 [seed] API is ready.
 [seed] Signed in as <SEED_SUPERADMIN_USERNAME>.
-[seed] Seeding the taxonomy from the bundled file...
-[seed] Taxonomy v1 is active: ...
 [seed] Check: papers to create 163, already present 0, questions to add 14868, to refresh 0, not in the files 0.
 [seed] Done. Papers created: 163, already present: 0, questions created: 14868, changed: 0, brought back: 0.
 [seed] Sign in at https://<ADMIN_HOST> with "<SEED_SUPERADMIN_USERNAME>".
@@ -91,26 +91,30 @@ classifications in the admin app, a re-run puts the seed's classifications back
 over theirs (`changed` is no longer zero). Do not re-run it on a database where
 classification review has started.
 
-If the content step fails with `Seed classifications were rejected before any
-writes: Activate the matching bundled taxonomy...`, the database already has an
-older taxonomy. Run it once with `SEED_TAXONOMY_FORCE=1` (below). Nothing was
-written by the failed run.
-
 If it fails with `The seed files changed after the classification manifest was
 written (...)` or `The classification manifest predates the exam paper lock`,
 the image carries seed files whose manifest was not re-hashed. That is fixed in
 the API repo, not on the server: re-hash locally, commit, rebuild and deploy.
 
-### The two overrides
+### Update the taxonomy, or go back to an older one
 
-All three are one-off, passed inline. None belongs in `.env`.
+The taxonomy comes from the API's code. Deploy the api whose
+`taxonomy-seed.json` you want, then apply it. It writes a new version only when
+the content differs from the active one, so running it twice is harmless.
 
 ```bash
-# add a taxonomy version even though the database already has one
-# (also the fix for "Activate the matching bundled taxonomy")
-docker compose -f compose.prod.yml -p qbank --profile seed \
-  run --rm -e SEED_TAXONOMY_FORCE=1 seed
+docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/apply-taxonomy.js
+```
 
+To go back, restore the older file in the API repo, deploy that build and run
+the same command: it adds a new version holding the old content. Steps and
+what to check: README, "Changing the taxonomy".
+
+### The two overrides
+
+Both are one-off, passed inline. Neither belongs in `.env`.
+
+```bash
 # import content even though the check found questions the seed files do not list
 docker compose -f compose.prod.yml -p qbank --profile seed \
   run --rm -e SEED_FORCE=1 seed
