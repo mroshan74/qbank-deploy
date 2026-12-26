@@ -1312,6 +1312,47 @@ the switch is on or not, and the bot now answers a learner's `/start` with
 a welcome and a button to the learner site. Connecting a channel is
 unchanged.
 
+### The splash Telegram shows while the app opens
+
+Telegram draws a splash of its own before the learner app is ready. The
+QFoundry mark goes there and **only there**: the app stays brand free, its own
+loading screen included (owner, 2026-12-26). It is set by hand in BotFather,
+once per bot, after the bot's Main Mini App is set (step 1 above). No `.env`
+key, no restart and no deploy.
+
+The files are in the workspace root's `brand/social/`, 512 x 512 and
+transparent:
+
+- `telegram-splash-icon.svg`, one colour, one path, 423 bytes. **Try this
+  first**, sent as a file.
+- `telegram-splash-icon.png`, the indigo ring and orange drop. BotFather may
+  refuse a PNG, and if it keeps the PNG's own colours the ring is hard to see
+  at night.
+
+Telegram does not publish the file rules. Other developers report an SVG of
+512 x 512 with a single path, filled with the theme's colour, and a limit of
+somewhere between 1 KB and 5 KB. BotFather's own reply is the authority.
+
+1. In @BotFather send `/mybots` and choose the bot: the dev bot first, then
+   the production one.
+2. Bot Settings, Configure Mini App, **Configure Splash Screen**, and send the
+   icon.
+3. When it asks for colours, give the app's own ground, so the splash runs
+   straight into the app:
+
+   | | Light | Dark |
+   |---|---|---|
+   | Background | `#eff1f5` | `#121e28` |
+   | Header | `#eff1f5` | `#121e28` |
+
+   They are `--background` in `qbank-learner/src/index.css`. If that colour
+   ever changes, change it here and in BotFather too.
+4. Tap **Open Splash Screen Preview**, then open the app from the bot on a
+   phone in light and in dark.
+
+The board is "Telegram's splash" on the learner design canvas
+(`qbank-learner/docs/design/telegram-learner-app/project/TelegramSplash.dc.html`).
+
 ### Sign in with Telegram
 
 A separate switch from the bot, for the learner app's **Continue with
