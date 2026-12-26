@@ -145,7 +145,7 @@ face and a fallback.
 |---|---|
 | `QUICKSTART.md` | Bring a torn-down server back up. Commands only, in paste order |
 | `INSTRUCTION.md` | How the box itself was provisioned, before this repo ever reached it |
-| `compose.prod.yml` | The production stack (`api` + `web` + `learner` + `writer` + `homepage`, plus the `seed` profile) |
+| `compose.prod.yml` | The production stack (`api` + `web` + `learner` + `writer` + `homepage`, plus the `seed` and `backup` profiles) |
 | `compose.traefik.yml` | Edge proxy and TLS. Brought up once, then left alone |
 | `compose.local.yml` | Prod-parity local stack, with its own MongoDB: `api`, `web`, `learner`, `writer`, `homepage` |
 | `.env.example` | The key schema `deploy.sh` validates the server's `.env` against, and the record of the production hostnames. Lists **every** variable the stack reads, the optional ones commented out with a note and their default (an uncommented key is required on a server) |
@@ -158,6 +158,9 @@ face and a fallback.
 | `scripts/deploy-latest.sh` | Stop, pull `:latest`, start every service, verify. The manual test-round loop until the pipelines are wired up |
 | `scripts/rollback.sh` | Redeploy an older tag |
 | `scripts/measure-paper-pdfs.sh` | Measures, on the server, how question paper PDFs draw there (qbank-api decision 0095): a throwaway container from an API image, made-up papers, no database. See [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs) |
+| `scripts/backup-db.sh` | One compressed archive of the database in the backup folder and in the private bucket, the last 7 kept in each. See [Back up the database](#back-up-the-database) |
+| `scripts/restore-db.sh` | Puts such an archive into a database: names it, waits for its name to be typed, and refuses one that holds anything unless forced |
+| `scripts/db-common.sh`, `db-archive.sh`, `db-archive-store.mjs` | Their parts: what the two share, what runs in the mongo image, and what runs in the api image to reach the bucket. Not run by hand |
 | `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Checks the seed files, seeds the System organization and the superadmin, applies the taxonomy, then seeds the papers and questions. Runs *inside* the `api` image — the host never needs Node.js, only Docker |
 | `docs/roadmaps/` | Planned work, one phase at a time. [server-bootstrap-runbook.md](docs/roadmaps/server-bootstrap-runbook.md) is complete; the current server work is Phase 4 of the workspace roadmap [qfoundry-brand-and-hostnames.md](../docs/roadmaps/qfoundry-brand-and-hostnames.md), the first deploy on the new server |
 
@@ -1597,6 +1600,104 @@ the admin cleanup's Phase 6 on).
 
 ---
 
+## Back up the database
+
+```bash
+cd /opt/qbank
+./scripts/backup-db.sh
+```
+
+One compressed archive of the whole database, in two places, the last 7 kept in
+each:
+
+| Where | What |
+|---|---|
+| `BACKUP_DIR`, by default `backups/` beside `compose.prod.yml` | The archive, `server-<database>-<date>-<time>Z.archive.gz` (UTC). The folder is made for this account alone (700, files 600) |
+| `backup/db/` in the private R2 bucket | The same file, when the four `R2_*` keys are set ([Learning content's files on Cloudflare R2](#learning-contents-files-on-cloudflare-r2)), whatever `FILE_STORAGE` says. Without them the script says this machine holds the only copy |
+
+**The archive holds personal data:** names, mobile numbers, password hashes,
+leads. Keep the bucket private, with no public access and no r2.dev address, and
+never send an archive by chat or mail. On Windows the folder has its parent's
+permissions, not 700.
+
+- **It only reads the database**, and the app keeps running. The local stack's
+  database (416,130 documents) took 48 seconds on the owner's PC and made 104 MB,
+  so seven are about 730 MB of disk; restoring it took a little over two minutes.
+- **If anything fails, no older backup is removed**, in either place. The archive
+  is read back before it gets its name, the bucket checks it against its SHA-256,
+  and the older ones go only after the new one is seen there at its full size.
+  When only the bucket failed, the new archive stays in the folder and the script
+  exits 1. The folder grows until the bucket works again.
+- **Only this database's own archives count towards the 7**, and only names the
+  script makes are ever removed. The rest of `backup/` is learning content's
+  bundle, which a seed needs.
+- **It is not one moment in time.** Something written while the dump runs can be in
+  one collection and not in another. MongoDB's answer is `--oplog`, which Atlas's
+  shared plans do not offer. For an exact copy, stop the api for that minute:
+  `docker compose -f compose.prod.yml -p qbank stop api`, then `start api`.
+- **It holds the database alone.** Pictures, PDFs and answer keys in R2 or on the
+  Docker volumes are not in it, nor is `.env`.
+- `mongodump` comes from a one-off `mongo:8` container (the `backup` profile), as
+  neither the server nor the api image has it. The first run pulls that image,
+  1.3 GB on disk. The tag follows the database's major version; the script says
+  so when they differ, and `compose.prod.yml` and `compose.local.yml` change
+  together.
+- `--no-upload` keeps it on this machine.
+
+**Every night, if you want it.** Nothing here is scheduled. To add it, `crontab -e`
+as the account that deploys (the time is the server's own, normally UTC, so this
+is 2:45 am in India):
+
+```cron
+15 21 * * * cd /opt/qbank && ./scripts/backup-db.sh >> backups/backup.log 2>&1
+```
+
+Nobody is told when a night fails: look at the log, or at `--list` below, now and
+then.
+
+**The local stack's database:** the same with `--local`, into `qbank-db-backups/`
+beside the repos. The bucket is the one in `.env.local`, so add `--no-upload` to
+keep it off R2.
+
+### Restore a backup
+
+```bash
+./scripts/restore-db.sh --list                            # the folder's and the bucket's
+./scripts/restore-db.sh <archive> --into <database>       # an empty one, on the same server
+```
+
+It fetches the archive from the bucket when the folder has none, checks it, shows
+the server, the database and what that holds, and waits until you type the
+database's name. **A database that holds any document is refused.** Without
+`--into` the target is the one the app uses, in `MONGODB_URI`.
+
+**It never deletes or overwrites anything.** `--force` goes ahead on a database that
+is not empty, adds the documents it lacks and leaves every one already there as
+it is: right for bringing back what was deleted by mistake, wrong for undoing
+changes, since the result is a mix.
+
+To go back to a backup exactly:
+
+```bash
+docker compose -f compose.prod.yml -p qbank stop api
+./scripts/backup-db.sh                                       # what is there now, first
+./scripts/restore-db.sh <archive> --into qbank_restored      # any new name
+nano .env                                                    # MONGODB_URI: the new name after the host
+docker compose -f compose.prod.yml -p qbank up -d api        # reads the new .env
+```
+
+The old database stays until you drop it in Atlas. Two things to know first:
+
+- **Atlas must have room for both** (the free plan holds 512 MB in all). If it does
+  not, empty the old one in Atlas yourself after the backup above, and restore
+  into it without `--into`.
+- **The app takes up where the backup left off.** A Telegram post or a run that was
+  waiting in a queue at that moment is waiting again, and is sent or started when
+  the api comes back. After restoring an old backup, start the api with the
+  five queues off in `.env` until you have looked: `TELEGRAM_QUEUE_ENABLED`,
+  `AI_TAGGING_QUEUE_ENABLED`, `QUESTION_INTELLIGENCE_QUEUE_ENABLED`,
+  `LEARNING_CONTENT_QUEUE_ENABLED` and `PDF_IMPORT_QUEUE_ENABLED`, each `false`.
+
 ## Monitoring and alerts
 
 **Nothing in this repo monitors anything, on purpose.** `deploy.sh` pulls this
@@ -2036,4 +2137,6 @@ footer. `GET /api/readyz` also returns the API's `buildId`.
   silently dropping everything for a year.
 - **Back up the `letsencrypt` volume.** It holds `acme.json`. Losing it means
   re-issuing certificates and risking Let's Encrypt rate limits.
-- **MongoDB is Atlas**, so database backups are Atlas's job, not this repo's.
+- **MongoDB is Atlas, and its free plan makes no backups.** This repo's
+  `scripts/backup-db.sh` does, when it is run: nothing schedules it until you add
+  the cron line ([Back up the database](#back-up-the-database)).

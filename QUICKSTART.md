@@ -357,6 +357,36 @@ Roll back:
 
 ---
 
+## Back up and restore the database
+
+One archive in `backups/` and in the bucket's `backup/db/`, the last 7 kept in each.
+It holds personal data: the bucket stays private. What it does and does not hold:
+README, "Back up the database".
+
+```bash
+cd /opt/qbank
+./scripts/backup-db.sh
+```
+
+Expect: `<n> documents in <n> collections`, the archive's name, `In the bucket`, `Done`.
+
+```bash
+# optional, nightly: crontab -e, then this line (21:15 UTC is 2:45 am in India)
+15 21 * * * cd /opt/qbank && ./scripts/backup-db.sh >> backups/backup.log 2>&1
+```
+
+Restore. It asks for the database's name, refuses one that is not empty, and deletes
+nothing. Read README, "Restore a backup", before pointing the app at an old one.
+
+```bash
+./scripts/restore-db.sh --list
+./scripts/restore-db.sh <archive> --into qbank_restored
+```
+
+Locally: the same two with `--local` (and `--no-upload` to keep a backup off R2).
+
+---
+
 ## The same thing locally
 
 The prod-parity stack, which brings its own MongoDB and needs no Traefik, DNS or

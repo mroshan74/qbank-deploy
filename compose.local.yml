@@ -337,6 +337,44 @@ services:
       mongo:
         condition: service_healthy
 
+  # The two one-off containers behind scripts/backup-db.sh and
+  # scripts/restore-db.sh, which are the way to run them. db-tools has mongodump
+  # and mongorestore. Keep its tag at the database's major version, the mongo
+  # service's above (the scripts say so when they differ).
+  db-tools:
+    profiles: [backup]
+    image: mongo:8
+    entrypoint: ["bash", "/db-archive.sh"]
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/qbank
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-../qbank-db-backups}
+        target: /backups
+      - ./scripts/db-archive.sh:/db-archive.sh:ro
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+
+  # The bucket's side: Node and the request signer from the api image, the R2
+  # keys and nothing else of .env.local. It never sees the database.
+  db-store:
+    profiles: [backup]
+    image: ${API_IMAGE:-qbank-api}:${API_TAG:-local}
+    entrypoint: ["node", "/db-archive-store.mjs"]
+    environment:
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-../qbank-db-backups}
+        target: /backups
+      - ./scripts/db-archive-store.mjs:/db-archive-store.mjs:ro
+    mem_limit: 256m
+
 volumes:
   mongo_data:
   ai_tagging_jobs:
