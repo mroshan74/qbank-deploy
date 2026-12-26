@@ -95,6 +95,9 @@ x-api-env: &api-env
   # refuses a localhost address in a button, so a post made from this stack
   # needs a real https host here to carry one.
   LEARNER_APP_URL: ${LEARNER_APP_URL:-http://localhost:8081}
+  # The admin site, for the link in the message about a new demo request
+  # (qbank-api decision 0104).
+  STUDIO_APP_URL: ${STUDIO_APP_URL:-http://localhost:8080}
   # Whether the bot opens the learner app INSIDE Telegram, as the Mini App
   # (qbank-api decision 0064, D10): its menu button, the button under its
   # welcome, and a post's button, which then leads to t.me/<bot>?startapp=...
@@ -125,6 +128,10 @@ x-api-env: &api-env
   # token, and give it a short interval so a check takes seconds, not minutes.
   OPS_TELEGRAM_BOT_TOKEN: ${OPS_TELEGRAM_BOT_TOKEN:-}
   OPS_ALERT_CHAT_ID: ${OPS_ALERT_CHAT_ID:-}
+  # A chat of its own for the message about a new demo request (decision
+  # 0104). Used only while the flag enquiry-alerts-own-chat is on; empty, the
+  # message goes to OPS_ALERT_CHAT_ID.
+  OPS_ENQUIRY_CHAT_ID: ${OPS_ENQUIRY_CHAT_ID:-}
   OPS_TELEGRAM_API_BASE_URL: ${OPS_TELEGRAM_API_BASE_URL:-}
   OPS_ENV_LABEL: ${OPS_ENV_LABEL:-local}
   OPS_WATCHDOG_INTERVAL_MS: ${OPS_WATCHDOG_INTERVAL_MS:-60000}

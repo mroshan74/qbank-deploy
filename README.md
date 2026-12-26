@@ -255,7 +255,10 @@ not. `TELEGRAM_API_BASE_URL` points
 the API at a stand-in Bot API server for checks that need no real bot, and
 `LEARNER_APP_URL` (default `http://localhost:8081`) is the address the bot puts
 behind a post's button; Telegram refuses a `localhost` address there, so a post
-made from this stack needs a real https host to carry one. The server keys land
+made from this stack needs a real https host to carry one. `STUDIO_APP_URL`
+(default `http://localhost:8080`) is the admin's address, for the link in the
+message about a new demo request; on a server `compose.prod.yml` derives it from
+`ADMIN_HOST`. The server keys land
 in Phase 6 of `qbank-api/doc/roadmaps/telegram-integration.md`.
 
 > **This stack is the only place three things get tested before a server sees
@@ -1536,6 +1539,36 @@ seconds of the container starting. If the log line says `alerts off: the ops
 bot is not set`, one of the two keys is missing or misspelt.
 
 Off again: remove the three lines from `.env`, then the same `up -d api`.
+
+#### Demo requests: where the message goes
+
+A demo request sent from `qfoundry.in` also makes the ops bot send one message
+(`qbank-api` decision 0104): the page, the plan and a link to the admin's
+requests page, never the person's name or number. **Nothing extra is needed**:
+with the two keys above set, it arrives in the same chat as the alerts, at most
+six an hour, and the next one says how many more came in.
+
+To give those messages a chat of their own:
+
+1. In Telegram, make a group and add the ops bot to it.
+2. Send `/start@<the ops bot's username>` in the group.
+3. Read the group's id, the way your own was found
+   (`qbank-monitoring/README.md`, "The ops bot"): open
+   `https://api.telegram.org/bot<token>/getUpdates` and take `message.chat.id`.
+   A group's id is a negative number; keep the minus sign.
+4. On the app VPS, add it and restart the api:
+
+   ```bash
+   cd /opt/qbank
+   echo 'OPS_ENQUIRY_CHAT_ID=<the group id>' >> .env
+   docker compose -f compose.prod.yml -p qbank up -d api
+   ```
+5. In the admin, Settings > Platform > Feature flags, switch on
+   **enquiry-alerts-own-chat**. Off again, the messages go back to the alerts
+   chat; the key can stay.
+
+The flag with no key set changes nothing: the messages keep going to the alerts
+chat.
 
 These keys are listed **commented out** in `.env.example` on purpose. An
 uncommented key there is required on every server and `deploy.sh` refuses to

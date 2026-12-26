@@ -33,6 +33,11 @@ services:
       # is not on. It must be https and a real host: Telegram refuses anything
       # else as a button. Read only when TELEGRAM_BOT_TOKEN is set.
       LEARNER_APP_URL: https://${LEARNER_HOST:?LEARNER_HOST is not set in .env}
+      # The admin site, for the link in the message about a new demo request
+      # (qbank-api decision 0104). Derived from ADMIN_HOST the same way. The
+      # message goes through the ops bot, so it is read only when
+      # OPS_TELEGRAM_BOT_TOKEN is set.
+      STUDIO_APP_URL: https://${ADMIN_HOST:?ADMIN_HOST is not set in .env}
     # No `ports:` on purpose. Traefik and nginx both reach this container over
     # the shared network; publishing a host port would expose the API on the
     # public IP over plain HTTP, bypassing TLS.
