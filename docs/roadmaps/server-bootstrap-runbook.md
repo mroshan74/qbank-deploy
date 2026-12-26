@@ -19,7 +19,11 @@
 > **Superseded in part, 2026-12-26** (API decision 0103, D1; the admin cleanup's
 > Phase 6): the taxonomy step is now `dist/scripts/apply-taxonomy.js`, which
 > writes only when the content differs, so `SEED_TAXONOMY_FORCE` and
-> `POST /api/taxonomy/seed` below are gone. This file is kept as the record.
+> `POST /api/taxonomy/seed` below are gone. Since the same decision's D2 (that
+> roadmap's Phase 7, the same day) the content step is a script too,
+> `dist/scripts/seed-content.js`: the seed signs in to nothing, waits for no api
+> and calls none, so `API_BASE_URL`, the readiness wait and
+> `POST /api/seeder/import` below are gone as well. This file is kept as the record.
 
 ## Context
 

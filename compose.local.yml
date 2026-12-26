@@ -304,7 +304,8 @@ services:
       - s3_stand_in:/data
 
   # One-shot bootstrap: System organization + superadmin, taxonomy, then the
-  # bundled papers and questions. Idempotent, safe to re-run.
+  # bundled papers, questions and results, straight to MongoDB. Idempotent,
+  # safe to re-run, and the api need not be up.
   seed:
     profiles: [seed]
     image: ${API_IMAGE:-qbank-api}:${API_TAG:-local}
@@ -314,11 +315,15 @@ services:
         required: false
     environment:
       <<: *api-env
-      API_BASE_URL: http://api:5000
       ADMIN_URL: http://localhost:${WEB_PORT:-8080}
     volumes:
       - ./scripts/bootstrap.mjs:/bootstrap.mjs:ro
+      # As on the server: where the api reads learning content's files.
+      - learning_content:/app/data/learning-content/store
     command: ["node", "/bootstrap.mjs"]
+    # What the seed needs, measured (README, "What a seed needs"): with a limit
+    # Node keeps to about 900 MiB, without one it takes 1.4 GiB.
+    mem_limit: 1400m
     depends_on:
       mongo:
         condition: service_healthy

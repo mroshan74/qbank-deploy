@@ -158,7 +158,7 @@ face and a fallback.
 | `scripts/deploy-latest.sh` | Stop, pull `:latest`, start every service, verify. The manual test-round loop until the pipelines are wired up |
 | `scripts/rollback.sh` | Redeploy an older tag |
 | `scripts/measure-paper-pdfs.sh` | Measures, on the server, how question paper PDFs draw there (qbank-api decision 0095): a throwaway container from an API image, made-up papers, no database. See [Measure the server for paper PDFs](#measure-the-server-for-paper-pdfs) |
-| `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Seeds the System organization and the superadmin, applies the taxonomy, then imports the bundled papers and questions. Runs *inside* the `api` container — the host never needs Node.js, only Docker |
+| `scripts/bootstrap.mjs` | First-run bootstrap, for **both** stacks (the `seed` compose profile in each). Seeds the System organization and the superadmin, applies the taxonomy, then seeds the bundled papers and questions. Runs *inside* the `api` image — the host never needs Node.js, only Docker |
 | `docs/roadmaps/` | Planned work, one phase at a time. [server-bootstrap-runbook.md](docs/roadmaps/server-bootstrap-runbook.md) is complete; the current server work is Phase 4 of the workspace roadmap [qfoundry-brand-and-hostnames.md](../docs/roadmaps/qfoundry-brand-and-hostnames.md), the first deploy on the new server |
 
 ---
@@ -288,17 +288,19 @@ no edits to the seed files therefore reports **zero of both**:
 
 ```
 # first run
-[seed] Check: papers to create 163, already present 0, questions to add 14868, to refresh 0, not in the files 0.
-[seed] Done. Papers created: 163, already present: 0, questions created: 14868, changed: 0, brought back: 0.
+[seed] Check: papers to create 163, already present 0, questions to add 14858, to refresh 0, not in the files 0.
+[seed] Left out: 75 questions whose papers are not in the paper file (3 papers).
+[seed] Done. Papers created: 163, already present: 0, questions created: 14858, changed: 0, brought back: 0.
 
 # every run after, with no seed-file edits
-[seed] Check: papers to create 0, already present 163, questions to add 0, to refresh 14868, not in the files 0.
+[seed] Check: papers to create 0, already present 163, questions to add 0, to refresh 14858, not in the files 0.
+[seed] Left out: 75 questions whose papers are not in the paper file (3 papers).
 [seed] Done. Papers created: 0, already present: 163, questions created: 0, changed: 0, brought back: 0.
 ```
 
 > ⚠ **A database seeded before the `_id`-matching seeder must be wiped first.**
 > The earlier seeder discarded the source `_id`s, so those questions cannot be
-> matched and an import would insert a *second* full copy (14,868 → 29,833).
+> matched and an import would insert a *second* full copy.
 > **The check now catches this and the script refuses to write** — it reports the
 > unmatched rows under `not in the files`. There is no migration and none is
 > planned: the app is pre-deployment, so the reset is simply to drop the two
@@ -324,7 +326,9 @@ and left alone.
 
 It runs `scripts/bootstrap.mjs` *inside* the `api` image's own Node (via the
 `seed` profile above) — the host you run these commands on never needs Node.js
-installed, only Docker. The **same script and the same profile exist in
+installed, only Docker. Each step is a script of the API's that writes straight
+to MongoDB (API decision 0103): nothing signs in, no API route is called, and
+the api container need not be running. The admin has no page for it. The **same script and the same profile exist in
 `compose.prod.yml`**, so a server is seeded by the command this section
 rehearses, not by a different one.
 
@@ -362,7 +366,7 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 > - **The content step refuses when the active taxonomy is not the bundled one**
 >   (`The active taxonomy is not the bundled one. Run taxonomy:apply, then
 >   import again`). Nothing is written. The seed step cannot meet it, since it
->   applies the taxonomy first; the admin's Seed Data page can.
+>   applies the taxonomy first; `seed-content.js` run on its own can.
 > - **A re-run overwrites classification reviews.** Papers and question content
 >   stay idempotent, but every question's classification is replaced with the
 >   seed's, including decisions a reviewer made in the admin app. Once reviews
@@ -372,9 +376,10 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 > `taxonomy-seed.json` (manifest version 2, API decision 0051). An edit to any
 > of them makes every import refuse with `The seed files changed after the
 > classification manifest was written (...)` until the manifest is re-hashed.
-> **Re-hash in a local API checkout, never on a server** (writes are off there),
-> with `POST /api/seeder/manifest/rehash`, and commit the manifest with the
-> edit. That is free for fields the classifier never saw; an edit it did see
+> **Re-hash in a local API checkout, never on a server** (a manifest rewritten
+> inside the image is lost on the next deploy), with
+> `pnpm run seed:rehash-manifest` (`-- --write --reason "..."` to write), and
+> commit the manifest with the edit. That is free for fields the classifier never saw; an edit it did see
 > must be accepted explicitly or re-classified, which costs about USD 50.
 > Details, the exit plan and the image-size options:
 > [qbank-api/doc/taxonomy/local-seed-classification.md](../qbank-api/doc/taxonomy/local-seed-classification.md).
@@ -610,7 +615,7 @@ cd /opt/qbank
 | Flag | Does |
 |---|---|
 | *(none)* | `down`, `pull`, `up -d`, then probe every nginx tier (`/api/readyz` through the three app tiers, `/healthz` on the homepage) |
-| `--seed` | also runs the `seed` profile once the api answers |
+| `--seed` | also runs the `seed` profile, with the api stopped for it and started again after, whether or not the seed passed ([What a seed needs](#what-a-seed-needs)); about two minutes without the api |
 | `--no-down` | skip the stop, so compose recreates only services whose image ID changed and an unchanged frontend is not bounced |
 | `--tag <tag>` | point all five services at a pinned tag instead of `latest` |
 
@@ -829,12 +834,9 @@ writer app shows none of it, and nothing else reaches the learner app.
 **Memory.** One api container, as for AI tagging: the queue holds an
 in-process lock. A full snapshot rebuild peaked at 351 MiB with the heap capped
 at 400 MB (`NODE_OPTIONS=--max-old-space-size=400`, rebuild Phase 6), and the
-vector matrix is held only while there are matches to make. **The seed's
-restore needs more:** it reads each bundle file whole, so restoring bundle v2
-peaked at 1,354 MiB uncapped and 895 MiB with the heap at 1,048 MB (Node's
-default on a 2 GB host), and dies under a 400 MB cap (2026-12-05). Never cap
-the API's heap below about 1 GB while it seeds; qbank-api
-`doc/to-dos/seed-restore-memory.md` has the fix's options.
+vector matrix is held only while there are matches to make. The seed's restore
+needs more, in a container of its own since 2026-12-26, so the api's memory no
+longer has to hold it: [What a seed needs](#what-a-seed-needs).
 
 **Database size.** Rebuilt from bundle v2 with every result (2026-12-05), the
 database holds about 232 MB of data and 27 MB of indexes (about 102 MB
@@ -987,8 +989,8 @@ in one container's life (two page bitmaps and pdf.js's native memory, outside
 the 400 MB heap; 647 MiB after three); a reading then holds under 320 MiB for
 two to four minutes, mostly waiting on the model (four questions in flight). Today's
 box is 2 cores and 2 GB shared with the four frontends and Traefik, and the
-API's other peak, the question-intelligence seed restore, already needs about
-1 GB. Give the box 4 GB, or move the API to its own, then:
+seed's restore, in its own container, takes up to 1.4 GB while it runs
+([What a seed needs](#what-a-seed-needs)). Give the box 4 GB, or move the API to its own, then:
 
 1. **`.env` keys.** None is required; `OPENAI_API_KEY` is already set for AI
    tagging and is what a real reading uses. Uncomment a `PDF_IMPORT_*` key only
@@ -1392,22 +1394,29 @@ same script and the same profile the local stack uses:
 
 ```bash
 cd /opt/qbank
+docker compose -f compose.prod.yml -p qbank stop api     # leaves the seed its memory
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
+docker compose -f compose.prod.yml -p qbank start api
 ```
 
-Four steps, in this order, because each depends on the one before:
+`./scripts/deploy-latest.sh --seed` does the same three around a refresh. Why
+the api is stopped: [What a seed needs](#what-a-seed-needs).
+
+Three steps, each a script inside the api image that writes straight to MongoDB,
+in this order, because each depends on the one before:
 
 | # | Step | How |
 |---|---|---|
-| 1 | The **System organization** at fixed `_id` `6a71ad994b228f7bf76fb570`, then the **superadmin** at fixed `_id` `6a71ad994b228f7bf76fb569` | `dist/scripts/seed-superadmin.js`, straight to MongoDB. The API does not need to be up |
-| 2 | **Taxonomy**, when the bundled one differs from the active version | `dist/scripts/apply-taxonomy.js`, straight to MongoDB |
-| 3 | Wait for `GET /api/readyz` | polled over the internal network |
-| 4 | **163 exam papers and 14,868 questions** | `POST /api/seeder/import`, check first, then write |
+| 1 | The **System organization** at fixed `_id` `6a71ad994b228f7bf76fb570`, then the **superadmin** at fixed `_id` `6a71ad994b228f7bf76fb569` | `dist/scripts/seed-superadmin.js` |
+| 2 | **Taxonomy**, when the bundled one differs from the active version | `dist/scripts/apply-taxonomy.js` |
+| 3 | **163 exam papers and 14,858 questions**, then the exported question-intelligence results and learning content's bundle | `dist/scripts/seed-content.js`, check first, then write |
 
-**Step 4 goes over the compose network to `api:5000`, so nobody signs in or
-calls the API by hand.** That is the whole point of the profile: the previous
-procedure was to obtain a token and POST the seeder yourself, and it was easy to
-do against the wrong host.
+**Nobody signs in and no API route is called** (API decision 0103, D2, since
+2026-12-26). The seed uses the api's own `.env`, so the database it writes to is
+the one the api reads; the bots, the OpenAI key and the alert addresses that file
+also names are dropped by the script before anything starts, and no queue, no
+Telegram and no watchdog runs in it. A superadmin whose password was changed
+since makes no difference to a repeat run.
 
 **The organization comes first and that ordering is load-bearing.** Since the
 multi-tenant work, every staff role requires an organization, so a superadmin
@@ -1422,17 +1431,15 @@ reports a skip or a zero.
 
 **What is not idempotent, and how it is handled:**
 
-- **Content, on a database that predates `_id` matching.** `dryRun` runs first
-  and the script refuses the write when `questionsUnmatchedCount` is non-zero,
-  because importing would insert a second copy of every question. `SEED_FORCE=1`
+- **Content, on a database that predates `_id` matching.** The check runs first
+  and the script refuses the write when it finds questions on these papers that
+  the files do not list, because importing would insert a second copy of every question. `SEED_FORCE=1`
   overrides, and on a production database a non-zero count is a reason to stop
   and look rather than to force.
 
 **A seed without classification** (the AI classifier rework, Phase 10, D34):
 `SEED_WITHOUT_CLASSIFICATION=1` on the seed run imports every question with no
-classification (the bootstrap sends `withoutClassification: true` to
-`POST /api/seeder/import`), so a first classifier run classifies the whole
-bank. It is for a **fresh** database: a question already there keeps what it
+classification, so a first classifier run classifies the whole bank. It is for a **fresh** database: a question already there keeps what it
 has. Passed inline like the one above, never in `.env`:
 
 ```bash
@@ -1444,7 +1451,37 @@ classification in the admin (the superadmin may clear every question).
 
 The content run is also validated up front: a bad or duplicated `_id` in the seed
 files, or a paper code belonging to a different paper than the file's `_id` does,
-rejects the whole request with the list of problems and **nothing is written**.
+stops the run with the list of problems and **nothing is written**.
+
+#### What a seed needs
+
+Measured on 2026-12-26 on the local stack, with today's bundle:
+
+| Memory limit on the seed container | Peak of the Node process | Result |
+|---|---|---|
+| none | 1,419 to 1,499 MiB | passes, 76 to 103 s |
+| 1,400 MB (what both compose files set) | 848 to 885 MiB | passes |
+| 1,200 MB | 774 MiB | passes |
+| 1,000 MB with a 512 MB heap | | dies, `heap out of memory`, in the check, before any write; a second run with the usual limit finishes the job |
+
+The run prints its own peak on its last line. Three things follow:
+
+- **On a 2 GB box, stop the api for the seed**, as the commands above do. The
+  apps answer an error for those two minutes. On a box with 2 GB free there is
+  no need.
+- **A seed beside a running api** is safe for the data, but a published paper
+  that api already holds in memory can stay as it was for up to five minutes.
+  Restarting the api settles it at once.
+- **With the files on this machine's disk** (`FILE_STORAGE` unset or `local`),
+  the seed mounts the api's learning content volume, so a note's missing
+  pictures and PDFs go back where the api reads them. With R2 it uses the bucket.
+
+One step on its own, for example the content, checked and not written:
+
+```bash
+docker compose -f compose.prod.yml -p qbank --profile seed run --rm \
+  seed node dist/scripts/seed-content.js --check        # --papers 010/2023,029/2021 narrows it
+```
 
 **This command clears nothing.** Production runs on MongoDB Atlas, so there is no
 container to wipe and `down -v` does not touch it. Starting a fresh MVP round
@@ -1470,8 +1507,8 @@ the version it has.
 To update it:
 
 1. In a local `qbank-api`, edit the file and give `meta.version` a new name.
-   Build, then re-hash the seed manifest (`POST /api/seeder/manifest/rehash`),
-   or the next content seed refuses. Try it on the local stack, then commit both
+   Build, then re-hash the seed manifest (`pnpm run seed:rehash-manifest --
+   --write --reason "..."`), or the next content seed refuses. Try it on the local stack, then commit both
    files.
 2. Deploy the api.
 3. Apply it, in the running api container:
@@ -1846,24 +1883,16 @@ network. Bring it up first
 (`ACME_EMAIL=… docker compose -f compose.traefik.yml -p traefik up -d`), then
 retry the app stack.
 
-**The seed run stops at `API did not become ready within 90s`.** Two causes, in
-the order worth checking:
+**The seed run ends in `Killed` or `heap out of memory`.** The box had no room
+for it. It dies in its check, before anything is written, so nothing needs
+undoing: stop the api, run the seed again, start the api
+([What a seed needs](#what-a-seed-needs)).
 
-1. **The seed container is not on the api's network.** `compose.prod.yml` has no
-   default network of its own — only the external `traefik_proxy` — so the `seed`
-   service carries an explicit `networks: [traefik_proxy]`. Without it the
-   container starts perfectly well, cannot resolve the name `api`, and fails 90
-   seconds later with a message that reads like an API fault. Confirm with
-   `docker compose -f compose.prod.yml -p qbank --profile seed config`
-   and look for `traefik_proxy` under the `seed` service.
-2. **The api genuinely is not ready.** `docker compose -f compose.prod.yml -p
-   qbank ps` should show it `(healthy)`; if not, read
-   `logs api` — a missing `MONGODB_URI` or `JWT_SECRET` is the usual answer.
-
-A `Login failed (401)` immediately after is a different problem: the
-`SEED_SUPERADMIN_USERNAME` / `SEED_SUPERADMIN_PASSWORD` in `.env` do not match the
-account already in the database. The seeded account is pinned to a fixed `_id`,
-so once it exists these two values no longer create it, they only sign in as it.
+**The seed run cannot reach MongoDB.** The seed reads `MONGODB_URI` from the same
+`.env` as the api, so if the api answers, the address is right. `compose.prod.yml`
+has no default network of its own, so the `seed` service carries an explicit
+`networks: [traefik_proxy]` for its way out; check it is there with
+`docker compose -f compose.prod.yml -p qbank --profile seed config`.
 
 **`Local changes present in /opt/qbank — skipping git pull` on every
 deploy, with `git status` showing nothing you edited.** Run `git diff` on the

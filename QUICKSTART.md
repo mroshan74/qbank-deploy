@@ -55,18 +55,21 @@ Expect: `qbank-api`, `qbank-admin`, `qbank-learner`, `qbank-writer` and
 docker compose -f compose.prod.yml -p qbank ps
 ```
 
-Expect: `api` reaches `(healthy)`. Do not seed before it does.
+Expect: `api` reaches `(healthy)`.
 
 ---
 
 ## 3. Seed everything — one command
 
 System organization, superadmin, taxonomy, then the 163 bundled exam papers and
-their 14,868 questions. It runs inside the api image and talks to `api:5000` over
-the internal network, so **you never sign in or call the API yourself**.
+their 14,858 questions. It runs inside the api image and writes straight to the
+database, so **you never sign in or call the API yourself**. It takes up to
+1.4 GB for about two minutes, so the api is stopped for it.
 
 ```bash
+docker compose -f compose.prod.yml -p qbank stop api
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
+docker compose -f compose.prod.yml -p qbank start api
 ```
 
 Expect, on an empty database:
@@ -77,11 +80,13 @@ Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
 Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
 [seed] Applying the bundled taxonomy (skipped if it is already the active one)...
 Taxonomy v1 (...) applied: 14 subjects, 69 topics, 623 subtopics.
-[seed] Waiting for http://api:5000/api/readyz ...
-[seed] API is ready.
-[seed] Signed in as <SEED_SUPERADMIN_USERNAME>.
-[seed] Check: papers to create 163, already present 0, questions to add 14868, to refresh 0, not in the files 0.
-[seed] Done. Papers created: 163, already present: 0, questions created: 14868, changed: 0, brought back: 0.
+[seed] Seeding the bundled content...
+[seed] Check: papers to create 163, already present 0, questions to add 14858, to refresh 0, not in the files 0.
+[seed] Left out: 75 questions whose papers are not in the paper file (3 papers).
+[seed] Done. Papers created: 163, already present: 0, questions created: 14858, changed: 0, brought back: 0.
+[seed] Question intelligence: ...                      (a few lines, one a file)
+[seed] Learning content v1: ...
+[seed] Finished in 103 s; peak memory 885 MiB.
 [seed] Sign in at https://<ADMIN_HOST> with "<SEED_SUPERADMIN_USERNAME>".
 ```
 
@@ -94,7 +99,8 @@ classification review has started.
 If it fails with `The seed files changed after the classification manifest was
 written (...)` or `The classification manifest predates the exam paper lock`,
 the image carries seed files whose manifest was not re-hashed. That is fixed in
-the API repo, not on the server: re-hash locally, commit, rebuild and deploy.
+the API repo, not on the server: re-hash locally (`pnpm run
+seed:rehash-manifest`), commit, rebuild and deploy.
 
 ### Update the taxonomy, or go back to an older one
 
@@ -112,7 +118,8 @@ what to check: README, "Changing the taxonomy".
 
 ### The two overrides
 
-Both are one-off, passed inline. Neither belongs in `.env`.
+Both are one-off, passed inline, with the api stopped for them as above.
+Neither belongs in `.env`.
 
 ```bash
 # import content even though the check found questions the seed files do not list
@@ -127,7 +134,7 @@ docker compose -f compose.prod.yml -p qbank --profile seed \
 
 `SEED_FORCE` exists for one case only: you added questions deliberately and want
 to keep them. If you did not, the check is telling you the database predates
-`_id` matching and importing would insert a second copy of all 14,868 rows. Clear
+`_id` matching and importing would insert a second copy of every question. Clear
 the database and start from step 3 instead.
 
 ---
@@ -260,7 +267,7 @@ database:
 | Flag | Does |
 |---|---|
 | *(none)* | `down`, `pull`, `up -d`, then probe every nginx tier: `/api/readyz` through `web`, `learner` and `writer`, `/healthz` on `homepage` |
-| `--seed` | also runs the seed profile once the api is answering |
+| `--seed` | also runs the seed profile, with the api stopped for it and started again after |
 | `--no-down` | skip the stop; compose recreates only services whose image changed, so an unchanged frontend is not bounced |
 | `--tag <tag>` | use a pinned tag instead of `latest`, for all five services at once |
 | `--help` | the summary above |
@@ -295,11 +302,7 @@ Step 1 only has to be run **once**; after that `.env` already says `latest` and
 the loop is just steps 2 to 4. Re-stamping `BUILD_ID` each time is what signs out
 sessions minted by the previous build, which a pinned-tag deploy gets for free.
 
-Once the stack is up, re-run the seed if the database was cleared:
-
-```bash
-docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
-```
+Then, if the database was cleared, seed it: the three commands of section 3.
 
 > **Never add `-v` to that `down`.** It would delete the `ai_tagging_jobs`
 > volume, and OpenAI batch jobs run for minutes to 24 hours with their artefacts
@@ -455,8 +458,10 @@ docker login ghcr.io                                                            
 #    proved through its own tier's nginx, the way a browser reaches it.
 #    The GHCR packages are private because the repos are; check once.
 
-# 7. Seed the empty database: section 3.
+# 7. Seed the empty database: section 3, the api stopped for it.
+docker compose -f compose.prod.yml -p qbank stop api
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
+docker compose -f compose.prod.yml -p qbank start api
 
 # 8. Verify: section 4, plus
 curl -sI https://www.qfoundry.in/ | grep -i '^location'        # the apex
@@ -530,8 +535,7 @@ hostnames, so a server that kept its DNS names needs no change.
 |---|---|
 | `network traefik_proxy declared as external, but could not be found` | Step 1 was skipped |
 | `deploy.sh api` says `No running web container to probe through` | Informational. Nothing has deployed the admin yet, so the api is proved at its own port; the line disappears after the first `web` deploy |
-| Seed stops at `API did not become ready` | The api container is not up, or is unhealthy. `docker compose -f compose.prod.yml -p qbank logs api` |
-| Seed stops at `Login failed (401)` | `SEED_SUPERADMIN_USERNAME` / `SEED_SUPERADMIN_PASSWORD` in `.env` do not match the account already in the database |
+| Seed ends in `Killed` or `heap out of memory` | No room for it on the box. Nothing was written: stop the api, run it again, start the api (step 3) |
 | `Refusing to import: N questions ... are not in the seed files` | The database is not empty and predates `_id` matching. Clear it and re-run step 3 |
 | `unauthorized` / `denied` pulling an image | No GHCR login on this account, or a fine-grained PAT instead of a classic one with `read:packages` |
 | `manifest unknown` pulling `:latest` | That repo's workflow has never completed a build, so no `:latest` exists yet. Push once, or set that one tag back to a short SHA that does exist |
