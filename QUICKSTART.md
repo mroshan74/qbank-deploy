@@ -61,7 +61,7 @@ Expect: `api` reaches `(healthy)`.
 
 ## 3. Seed everything — one command
 
-The seed files first, once per server: 19 files that are in neither git nor the
+The seed files first, once per server: two files that are in neither git nor the
 image. With the four `R2_*` keys in `.env` the seed fetches them; without, copy the
 folder over. README, "The seed files".
 
@@ -77,6 +77,10 @@ their 14,858 questions. It runs inside the api image and writes straight to the
 database, so **you never sign in or call the API yourself**. It takes up to
 1.4 GB for about two minutes, so the api is stopped for it.
 
+`.env` must hold `SEED_WITHOUT_CLASSIFICATION=1`, as `.env.example` does: since
+2026-12-27 the questions go in with no classification, and the seed refuses
+without it.
+
 ```bash
 docker compose -f compose.prod.yml -p qbank stop api
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
@@ -87,7 +91,7 @@ Expect, on an empty database:
 
 ```
 [seed] Checking the seed files...
-19 seed files (273.1 MB): every one matches the list.
+2 seed files (46.8 MB): every one matches the list.
 [seed] Creating the System organization and superadmin (skipped if present)...
 Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
 Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
