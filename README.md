@@ -360,12 +360,26 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 > `Question intelligence: concepts added N of N ...`. No OpenAI spend: what
 > the files hold is never paid for again.
 
+> ⚠ **Since 2026-12-27 the seed goes in with no classification, and only
+> so.** The question seed is `questions.bulk.v3.json` again, the bank before
+> the POCs, and every seed run needs `SEED_WITHOUT_CLASSIFICATION=1`: a line
+> in `.env` on a server and in `.env.local` here, as both example files have
+> it, or `-e` on the run. Without it the content step refuses
+> with `The seed files changed after the classification manifest was written
+> (questions)` and writes no paper and no question. **Do not re-hash the
+> manifest to get past that**: the old classification would come back.
+> The line comes out when classification v2's Phase 6 exports new files
+> (qbank-api `doc/roadmaps/classification-v2.md`). A question already in the
+> database keeps the classification it has. The next note is how the lock
+> works when the seed carries classifications.
+
 > ⚠ **The question seed is classified, and the classifications are locked to
 > one taxonomy revision** (API commit `36b2fd3`, 21 October 2026). Every
-> question in the question seed (`questions.bulk.v4.json` since 2026-12-20,
+> question in the question seed (`questions.bulk.v4.json` from 2026-12-20 to 2026-12-27,
 > `v3` from 2026-11-27, `pscdatabuilder.questions.json` before) that carries
 > an AI classification carries one made against the bundled taxonomy
-> `2026-10-21-review-4`, pinned by `pscdatabuilder.classification-manifest.json`.
+> (`2026-12-27-v2` since classification v2, which keeps every id of
+> `2026-10-21-review-4`), pinned by `pscdatabuilder.classification-manifest.json`.
 > Since v4 a seed row may also carry none (78 questions, most of them ones the
 > PDF extractor brought in and the classifier has not filed) or a topic-only
 > one (6; qbank-api decision 0051's
@@ -1427,7 +1441,7 @@ to MongoDB:
 | 0 | **The seed files**, each checked against the image's list, missing ones fetched from the bucket. A wrong one stops the run here, with nothing written | `dist/scripts/seed-pull.js` |
 | 1 | The **System organization** at fixed `_id` `6a71ad994b228f7bf76fb570`, then the **superadmin** at fixed `_id` `6a71ad994b228f7bf76fb569` | `dist/scripts/seed-superadmin.js` |
 | 2 | **Taxonomy**, when the bundled one differs from the active version | `dist/scripts/apply-taxonomy.js` |
-| 3 | **163 exam papers and 14,858 questions**, then the exported question-intelligence results and learning content's bundle | `dist/scripts/seed-content.js`, check first, then write |
+| 3 | **163 exam papers and 14,858 questions**, then the exported question-intelligence results and learning content's bundle when the list names them (neither since 2026-12-27) | `dist/scripts/seed-content.js`, check first, then write |
 
 **Nobody signs in and no API route is called** (API decision 0103, D2, since
 2026-12-26). The seed uses the api's own `.env`, so the database it writes to is
@@ -1473,8 +1487,10 @@ stops the run with the list of problems and **nothing is written**.
 
 #### The seed files
 
-19 files, 273 MB, in neither git nor the api image (API decision 0103). Three
-things know about them:
+Two files, 46.8 MB, in neither git nor the api image (API decision 0103):
+`exam-papers.bulk.v3.json` and `questions.bulk.v3.json`. (19 files, 273 MB,
+until 2026-12-27.) The folder must hold the listed files and no other seed file.
+Three things know about them:
 
 | Where | What |
 |---|---|
