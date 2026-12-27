@@ -229,14 +229,15 @@ services:
       - "traefik.http.services.homepage.loadbalancer.server.port=80"
 
   # One-shot bootstrap for a fresh database, the production twin of the `seed`
-  # service in compose.local.yml. Run it after the stack is up:
+  # service in compose.local.yml:
   #
   #   docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
   #
-  # It creates the System organization and the superadmin (straight to MongoDB),
-  # waits for the api, then seeds the taxonomy and imports the bundled exam
-  # papers and questions over the internal network. Nobody has to sign in or
-  # call the API by hand. Idempotent, so it is safe to re-run.
+  # It checks the seed files, fetching missing ones, creates the System
+  # organization and the superadmin, applies the bundled taxonomy, then seeds the
+  # papers, questions and results, each a
+  # script of the api's straight to MongoDB (API decision 0103). Nobody signs
+  # in, and the api need not be running. Idempotent, so it is safe to re-run.
   #
   # It does NOT clear anything. Starting a fresh MVP round means emptying the
   # Atlas database yourself first; there is no mongo container here to wipe.
@@ -245,26 +246,87 @@ services:
     # The same image the api service resolves, so the bootstrap always matches
     # the build that is actually deployed.
     image: ${API_IMAGE:-ghcr.io/mroshan74/qbank-api}:${API_TAG:?API_TAG is not set in .env}
-    # Supplies MONGODB_URI, SEED_SUPERADMIN_*, SEEDER_DATA_DIR — the same file
-    # the api container runs on, so the two can never disagree about the database.
+    # Supplies MONGODB_URI, SEED_SUPERADMIN_* and the file store's settings: the same file the api container runs on, so the two can
+    # never disagree about the database. The keys and bots it also names are
+    # dropped by the script before anything starts.
     env_file:
       - .env
     environment:
-      API_BASE_URL: http://api:5000
       ADMIN_URL: https://${ADMIN_HOST:?ADMIN_HOST is not set in .env}
+      # Where the folder below is mounted; the one in .env is the server's path.
+      SEED_DATA_DIR: /seed-data
     volumes:
+      # The seed files (API decision 0103): they are in neither the image nor git.
+      # On this service only. Every file is checked against the image's list
+      # before any write, and missing ones are fetched into it from the bucket,
+      # as user 1000 (README, "The seed files").
+      - type: bind
+        source: ${SEED_DATA_DIR:-./seed-data}
+        target: /seed-data
+        bind:
+          create_host_path: true
       - ./scripts/bootstrap.mjs:/bootstrap.mjs:ro
+      # The api's own volume: with the files on disk, the seed copies a
+      # learning note's missing pictures and PDFs back where the api reads them.
+      - learning_content:/app/data/learning-content/store
     command: ["node", "/bootstrap.mjs"]
-    depends_on:
-      - api
-    # Load-bearing. This file has no default network, only the external
-    # traefik_proxy the api sits on. Without this the container starts, fails to
-    # resolve `api`, and times out 90s later with a message that looks like an
-    # API fault rather than a networking one.
+    # What the seed needs, measured (README, "What a seed needs"): with a limit
+    # Node keeps to about 900 MiB, without one it takes 1.4 GiB.
+    mem_limit: 1400m
+    # The way out to Atlas and R2: this file has no default network. No
+    # depends_on, on purpose: the seed needs no api, and one would start an api
+    # that was stopped to leave the seed its memory.
     networks:
       - traefik_proxy
     labels:
       # A one-shot container must never be routed.
+      - "traefik.enable=false"
+
+  # The two one-off containers behind scripts/backup-db.sh and
+  # scripts/restore-db.sh, which are the way to run them. db-tools has mongodump
+  # and mongorestore: the database is Atlas, so nothing else here does. Keep its
+  # tag at Atlas's major version (the scripts say so when they differ).
+  db-tools:
+    profiles: [backup]
+    image: mongo:8
+    entrypoint: ["bash", "/db-archive.sh"]
+    environment:
+      # The one line of .env it needs, not the whole file.
+      MONGODB_URI: ${MONGODB_URI:-}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-./backups}
+        target: /backups
+      - ./scripts/db-archive.sh:/db-archive.sh:ro
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    networks:
+      - traefik_proxy
+    labels:
+      - "traefik.enable=false"
+
+  # The bucket's side: Node and the request signer from the api image, the R2
+  # keys and nothing else of .env. It never sees the database.
+  db-store:
+    profiles: [backup]
+    image: ${API_IMAGE:-ghcr.io/mroshan74/qbank-api}:${API_TAG:?API_TAG is not set in .env}
+    entrypoint: ["node", "/db-archive-store.mjs"]
+    environment:
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-./backups}
+        target: /backups
+      - ./scripts/db-archive-store.mjs:/db-archive-store.mjs:ro
+    mem_limit: 256m
+    networks:
+      - traefik_proxy
+    labels:
       - "traefik.enable=false"
 
 volumes:

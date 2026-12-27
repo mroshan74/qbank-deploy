@@ -1,278 +1,77 @@
 /**
- * First-run bootstrap. Drives BOTH stacks — the local prod-parity one
+ * First-run bootstrap. Drives BOTH stacks: the local prod-parity one
  * (compose.local.yml) and the server (compose.prod.yml), through the `seed`
- * profile in each. It was `seed-local.mjs` until it grew a production caller.
+ * profile in each.
  *
- * Mirrors the setup path the multi-tenant roadmap specifies: because the app
- * has never been in production there is no migration story — a fresh database
- * is seeded from scratch.
+ * The app has never been in production, so there is no migration path: a fresh
+ * database is seeded from scratch, by four of the API's own scripts in this
+ * order, each a process of its own (API decision 0103). The first touches no
+ * database; the rest go straight to MongoDB:
  *
- *   1. create the System organization and the superadmin (idempotent — both are
- *      pinned to fixed _ids, so the script does nothing if they are already
- *      there, and warns without creating a second account if a superadmin
- *      exists under a different _id). Written straight to MongoDB; the API does
- *      not need to be up for this step
- *   2. wait for the API to report ready
- *   3. sign in, and seed the taxonomy if the database has none
- *   4. run the content seeder over the bundled exam-paper JSON
+ *   0. seed-pull         every seed file in the mounted folder checked against
+ *                        the image's list, missing ones fetched from the bucket;
+ *                        stops here, before any write, when one is wrong
+ *   1. seed-superadmin   the System organization and the superadmin, at fixed
+ *                        _ids; does nothing when they are there
+ *   2. apply-taxonomy    the bundled taxonomy, only when its content differs
+ *                        from the active version
+ *   3. seed-content      the exam papers and questions, the exported
+ *                        question-intelligence results and learning content's
+ *                        bundle; checks first and refuses to write when the
+ *                        database holds questions the files do not list
  *
- * Steps 3 and 4 talk to the API over the compose network (`api:5000`), never
- * over the public internet: whoever runs this makes no API call of their own
- * and needs no token.
+ * Nothing here calls the API or signs in, so the API need not be running and a
+ * changed superadmin password makes no difference. No script starts a worker,
+ * polls Telegram or sends an alert.
  *
- * Safe to re-run at any time. The content seeder upserts papers and questions
- * against the _id in the seed files, so a repeat run refreshes existing rows
- * rather than duplicating them.
+ * Safe to re-run at any time: a repeat run with nothing edited changes
+ * nothing. SEED_FORCE=1 and SEED_WITHOUT_CLASSIFICATION=1 are read by
+ * seed-content.
  *
- * Two guards, because two things here are not idempotent by themselves:
- *
- *   - Step 3. `POST /api/taxonomy/seed` mints a NEW version on every call and
- *     activates it, so a bare re-run would pile up v1, v2, v3... This reads
- *     `GET /api/taxonomy/versions` first and seeds only into an empty list.
- *     Set SEED_TAXONOMY_FORCE=1 to add a version deliberately.
- *   - Step 4 always runs a check first and refuses the write if the check
- *     reports questions the seed files do not account for. That is the signal
- *     of a database seeded by the pre-_id-matching seeder, where a real import
- *     would insert a second copy of the whole corpus. Set SEED_FORCE=1 to
- *     import anyway.
- *
- * Runs inside the API image, so it has `dist/scripts/` and Node 22's global
- * fetch. No extra dependencies.
+ * Runs inside the API image, which has `dist/scripts/`. No dependencies.
  */
 import { execFileSync } from 'node:child_process'
 
-const API_BASE_URL = process.env.API_BASE_URL ?? 'http://api:5000'
-// Where a human should go when this finishes. The local stack passes the
+// Where a person should go when this finishes. The local stack passes the
 // published admin port; the server passes https://$ADMIN_HOST.
 const ADMIN_URL = process.env.ADMIN_URL ?? 'http://localhost:8080'
 const USERNAME = process.env.SEED_SUPERADMIN_USERNAME
 const PASSWORD = process.env.SEED_SUPERADMIN_PASSWORD
-const FORCE = process.env.SEED_FORCE === '1'
-const TAXONOMY_FORCE = process.env.SEED_TAXONOMY_FORCE === '1'
-// Seed every question with no classification, so a first classifier run
-// classifies the whole bank (AI classifier rework, Phase 10, D34). For a
-// fresh database: a question already there keeps what it has.
-const WITHOUT_CLASSIFICATION = process.env.SEED_WITHOUT_CLASSIFICATION === '1'
 
 const log = (msg) => console.log(`[seed] ${msg}`)
 
-function seedSuperadmin() {
-  log('Creating the System organization and superadmin (skipped if present)...')
-  execFileSync('node', ['/app/dist/scripts/seed-superadmin.js'], {
+// The script's output is passed through, and a failure stops the bootstrap.
+function runScript(name) {
+  execFileSync('node', [`/app/dist/scripts/${name}.js`], {
     stdio: 'inherit',
     cwd: '/app',
   })
 }
 
-async function waitForApi(timeoutMs = 90_000) {
-  log(`Waiting for ${API_BASE_URL}/api/readyz ...`)
-  const deadline = Date.now() + timeoutMs
-
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/readyz`)
-      if (res.ok) {
-        log('API is ready.')
-        return
-      }
-    } catch {
-      // Not listening yet — keep waiting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 2000))
-  }
-
-  throw new Error(
-    `API did not become ready within ${timeoutMs / 1000}s. ` +
-      `Check that the api container is up and that this container shares its network.`,
-  )
-}
-
-async function login() {
-  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
-  })
-
-  if (!res.ok) {
-    throw new Error(`Login failed (${res.status}): ${await res.text()}`)
-  }
-
-  const { access_token: token } = await res.json()
-  if (!token) throw new Error('Login succeeded but returned no token.')
-
-  log(`Signed in as ${USERNAME}.`)
-  return token
-}
-
-async function api(token, method, path, body) {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  })
-
-  const text = await res.text()
-  if (!res.ok) {
-    throw new Error(`${method} ${path} failed (${res.status}): ${text}`)
-  }
-  return text ? JSON.parse(text) : null
-}
-
-async function seedTaxonomy(token) {
-  const { data: versions = [] } = await api(token, 'GET', '/api/taxonomy/versions')
-
-  if (versions.length > 0 && !TAXONOMY_FORCE) {
-    const active = versions.find((v) => v.isActive)
-    log(
-      `Taxonomy already seeded: ${versions.length} version(s), active v${active?.version ?? 'none'}. Skipped.`,
-    )
-    log('Set SEED_TAXONOMY_FORCE=1 to add a version from the bundled file anyway.')
-    return
-  }
-
-  if (versions.length > 0) {
-    log(`SEED_TAXONOMY_FORCE=1: adding a version on top of the existing ${versions.length}.`)
-  }
-
-  log('Seeding the taxonomy from the bundled file...')
-  const created = await api(token, 'POST', '/api/taxonomy/seed', {
-    activate: true,
-    changeSummary: 'Seeded by the deploy bootstrap',
-  })
-
-  log(
-    `Taxonomy v${created.version} is active: ${created.subjectCount} subjects, ` +
-      `${created.topicCount} topics, ${created.subtopicCount} subtopics.`,
-  )
-}
-
-async function runSeeder(token, dryRun) {
-  return api(token, 'POST', '/api/seeder/import', {
-    dryRun,
-    withoutClassification: WITHOUT_CLASSIFICATION,
-  })
-}
-
-async function checkContent(token) {
-  log('Checking the seed files against the database...')
-  const result = await runSeeder(token, true)
-
-  log(
-    `Check: papers to create ${result.papersCreated}, already present ${result.papersExisting}, ` +
-      `questions to add ${result.questionsCreated}, to refresh ${result.questionsUpdated}, ` +
-      `not in the files ${result.questionsUnmatchedCount}.`,
-  )
-
-  if (result.questionsUnmatchedCount > 0 && !FORCE) {
-    throw new Error(
-      `Refusing to import: ${result.questionsUnmatchedCount} questions on these papers are not in the seed files.\n` +
-        '[seed] That is what a database seeded before _id matching looks like — importing would add a second copy of every question.\n' +
-        '[seed] Drop the seeder-owned collections (questions, exampapers) and run this again.\n' +
-        "[seed] On the local stack:  docker compose -f compose.local.yml exec mongo mongosh qbank --eval 'db.questions.drop(); db.exampapers.drop()'\n" +
-        '[seed] On a server the database is Atlas, so clear it there.\n' +
-        '[seed] Or set SEED_FORCE=1 if you are certain those extra questions should stay.',
-    )
-  }
-}
-
-async function importContent(token) {
-  log('Importing the bundled exam papers and questions...')
-  if (WITHOUT_CLASSIFICATION) log('SEED_WITHOUT_CLASSIFICATION=1: every question goes in with no classification.')
-  const result = await runSeeder(token, false)
-
-  // These are true change counts: the seeder does not stamp updatedAt, so a
-  // repeat run with no seed-file edits reports created 0 / changed 0.
-  log(
-    `Done. Papers created: ${result.papersCreated}, already present: ${result.papersExisting}, ` +
-      `questions created: ${result.questionsCreated}, changed: ${result.questionsUpdated}, ` +
-      `brought back: ${result.questionsRestored}.`,
-  )
-  // The exported question-intelligence results (concepts and their reviews,
-  // the named entities), restored before the questions when their files are
-  // in the image's data folder; nothing is overwritten.
-  const qi = result.intelligence
-  if (qi && (qi.conceptsFile || qi.entitiesFile)) {
-    log(
-      `Question intelligence: concepts added ${qi.conceptsAdded} of ${qi.conceptsInFile} ` +
-        `(${qi.conceptsExisting} already there, ${qi.conceptsSkipped} left out, ${qi.reviewsApplied} reviews applied), ` +
-        `entities added ${qi.entitiesAdded} and answered ${qi.entitiesAnswered} of ${qi.entitiesInFile} ` +
-        `(${qi.entitiesKept} kept, ${qi.entitiesSkipped} left out).`,
-    )
-  }
-  // The questions' vectors and the verdicts on pairs (rebuild Phase 17): the
-  // queue matches them and writes their edges once the questions are indexed.
-  if (qi && (qi.vectorsFile || qi.verdictsFile)) {
-    log(
-      `Question intelligence: vectors added ${qi.vectorsAdded} of ${qi.vectorsInFile} ` +
-        `(${qi.vectorsExisting} already there), verdicts added ${qi.verdictsAdded} of ${qi.verdictsInFile} ` +
-        `(${qi.verdictsExisting} already there).`,
-    )
-  }
-  // Explanations and the independent answers (rebuild Phase 19): the queue
-  // writes the accepted explanations onto their questions.
-  if (qi && (qi.explanationsFile || qi.answerChecksFile)) {
-    log(
-      `Question intelligence: explanations added ${qi.explanationsAdded} of ${qi.explanationsInFile} ` +
-        `(${qi.explanationsExisting} already there), independent answers added ${qi.answerChecksAdded} of ${qi.answerChecksInFile} ` +
-        `(${qi.answerChecksExisting} already there).`,
-    )
-  }
-  // The matches a person confirmed or rejected (rebuild Phase 22a): the
-  // queue keeps their reviews when it writes the edges again.
-  if (qi && qi.relationReviewsFile) {
-    log(
-      `Question intelligence: reviewed matches added ${qi.relationReviewsAdded} of ${qi.relationReviewsInFile}, ` +
-        `${qi.relationReviewsApplied} reviews applied (${qi.relationReviewsKept} kept as reviewed here).`,
-    )
-  }
-  // The fact cards, the answer-key checks and the concept merges a person
-  // decided (decision 0092): the queue matches the cards once indexed.
-  if (qi && (qi.cardsFile || qi.keyChecksFile || qi.conceptMergesFile)) {
-    log(
-      `Question intelligence: fact cards added ${qi.cardsAdded} of ${qi.cardsInFile} ` +
-        `(${qi.cardsExisting} already there), answer-key checks added ${qi.keyChecksAdded} of ${qi.keyChecksInFile} ` +
-        `(${qi.keyChecksExisting} already there), decided merges added ${qi.conceptMergesAdded} of ${qi.conceptMergesInFile}.`,
-    )
-  }
-  // Learning content's bundle (decision 0093, Phase 9): restored last, its
-  // people and cited facts matched again, its files copied back from backup/.
-  const lc = result.learning
-  if (lc) {
-    const r = lc.rows ?? {}
-    const n = (c) => `${r[c]?.added ?? 0} of ${r[c]?.inFile ?? 0}`
-    log(
-      `Learning content v${lc.version}: plans ${n('learning_note_plans')}, notes ${n('learning_notes')}, ` +
-        `pictures ${n('learning_assets')}, runs ${n('learning_runs')} added; facts matched ${lc.factsMatched} ` +
-        `(${lc.factsUnmatched} not), people matched ${lc.peopleMatched} (${lc.peopleUnmatched} not); ` +
-        `files ${lc.filesThere} there, ${lc.filesRestored} copied back, ${lc.filesMissing} missing.`,
-    )
-  }
-}
-
-async function main() {
+function main() {
   if (!USERNAME || !PASSWORD) {
     throw new Error(
       'SEED_SUPERADMIN_USERNAME and SEED_SUPERADMIN_PASSWORD must be set.',
     )
   }
 
-  seedSuperadmin()
-  await waitForApi()
-  const token = await login()
-  await seedTaxonomy(token)
-  await checkContent(token)
-  await importContent(token)
+  log('Checking the seed files...')
+  runScript('seed-pull')
+  log('Creating the System organization and superadmin (skipped if present)...')
+  runScript('seed-superadmin')
+  log('Applying the bundled taxonomy (skipped if it is already the active one)...')
+  runScript('apply-taxonomy')
+  log('Seeding the content...')
+  runScript('seed-content')
 
   log('')
   log(`Sign in at ${ADMIN_URL} with "${USERNAME}".`)
-  log('You will be asked to set a new password on first sign-in.')
+  log('A new account is asked to set its own password on first sign-in.')
 }
 
-main().catch((err) => {
-  console.error(`[seed] ${err.message}`)
-  process.exit(1)
-})
+try {
+  main()
+} catch (err) {
+  console.error(`[seed] Stopped: ${err.message}`)
+  process.exitCode = 1
+}

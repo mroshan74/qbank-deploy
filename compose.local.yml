@@ -140,7 +140,6 @@ x-api-env: &api-env
   # To see it send, point one at the probe's stand-in.
   OPS_ERROR_DSN_SELF: ${OPS_ERROR_DSN_SELF:-}
   OPS_ERROR_DSN_CLOUD: ${OPS_ERROR_DSN_CLOUD:-}
-  SEEDER_DATA_DIR: data
   SEED_SUPERADMIN_USERNAME: ${SEED_SUPERADMIN_USERNAME:-superadmin}
   SEED_SUPERADMIN_PASSWORD: ${SEED_SUPERADMIN_PASSWORD:-ChangeMe123!}
 
@@ -312,8 +311,9 @@ services:
       - ./scripts/s3-stand-in.json:/etc/seaweedfs/s3.json:ro
       - s3_stand_in:/data
 
-  # One-shot bootstrap: System organization + superadmin, taxonomy, then the
-  # bundled papers and questions. Idempotent, safe to re-run.
+  # One-shot bootstrap: the seed files checked, then the System organization +
+  # superadmin, taxonomy, and the papers, questions and results, straight to MongoDB. Idempotent,
+  # safe to re-run, and the api need not be up.
   seed:
     profiles: [seed]
     image: ${API_IMAGE:-qbank-api}:${API_TAG:-local}
@@ -323,14 +323,66 @@ services:
         required: false
     environment:
       <<: *api-env
-      API_BASE_URL: http://api:5000
       ADMIN_URL: http://localhost:${WEB_PORT:-8080}
+      # Where the folder below is mounted; the one in .env.local is this
+      # machine's own path.
+      SEED_DATA_DIR: /seed-data
     volumes:
+      # The seed files (API decision 0103), on this service only. Checked before
+      # any write; missing ones are fetched into it from the bucket.
+      - type: bind
+        source: ${SEED_DATA_DIR:-../qbank-seed-data}
+        target: /seed-data
+        bind:
+          create_host_path: true
       - ./scripts/bootstrap.mjs:/bootstrap.mjs:ro
+      # As on the server: where the api reads learning content's files.
+      - learning_content:/app/data/learning-content/store
     command: ["node", "/bootstrap.mjs"]
+    # What the seed needs, measured (README, "What a seed needs"): with a limit
+    # Node keeps to about 900 MiB, without one it takes 1.4 GiB.
+    mem_limit: 1400m
     depends_on:
       mongo:
         condition: service_healthy
+
+  # The two one-off containers behind scripts/backup-db.sh and
+  # scripts/restore-db.sh, which are the way to run them. db-tools has mongodump
+  # and mongorestore. Keep its tag at the database's major version, the mongo
+  # service's above (the scripts say so when they differ).
+  db-tools:
+    profiles: [backup]
+    image: mongo:8
+    entrypoint: ["bash", "/db-archive.sh"]
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/qbank
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-../qbank-db-backups}
+        target: /backups
+      - ./scripts/db-archive.sh:/db-archive.sh:ro
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+
+  # The bucket's side: Node and the request signer from the api image, the R2
+  # keys and nothing else of .env.local. It never sees the database.
+  db-store:
+    profiles: [backup]
+    image: ${API_IMAGE:-qbank-api}:${API_TAG:-local}
+    entrypoint: ["node", "/db-archive-store.mjs"]
+    environment:
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-../qbank-db-backups}
+        target: /backups
+      - ./scripts/db-archive-store.mjs:/db-archive-store.mjs:ro
+    mem_limit: 256m
 
 volumes:
   mongo_data:

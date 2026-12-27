@@ -185,8 +185,23 @@ done
 
 # ── 6. Seed, only when asked ───────────────────────────────────────────────
 if (( DO_SEED )); then
+  # The seed goes straight to MongoDB and takes up to 1.4 GB, so the api is
+  # stopped for it on this small server, and starts again with the new content
+  # whether or not the seed passed.
+  # The seed files first, while the api still answers: checked against the
+  # image's list, missing ones fetched. A wrong one stops here.
+  seed_dir="$(sed -n 's/^SEED_DATA_DIR=//p' "$ENV_FILE" | tail -1 | sed "s/^[\"']//; s/[\"']$//")"
+  mkdir -p "${seed_dir:-seed-data}" || fail "The seed folder ${seed_dir:-seed-data} cannot be made. See 'The seed files' in README.md."
+  step "Checking the seed files"
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" --profile seed run --rm seed \
+    node dist/scripts/seed-pull.js || fail "The seed files are not right (see above). Nothing was seeded, and the api was not stopped."
+
   step "Seeding (System organization, superadmin, taxonomy, papers and questions)"
-  docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" --profile seed run --rm seed
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" stop api
+  seeded=0
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" --profile seed run --rm seed || seeded=$?
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" start api
+  (( seeded == 0 )) || fail "The seed stopped (see its message above). The api is running again."
 fi
 
 # ── 7. Reclaim disk, but keep a week of recovery targets ───────────────────

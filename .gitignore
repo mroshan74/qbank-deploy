@@ -11,6 +11,16 @@
 # own `git pull`.
 .deploy.lock
 
+# The seed files, when SEED_DATA_DIR is left at a server's default (API
+# decision 0103).
+/seed-data/
+
+# Database backups, when BACKUP_DIR is left at a server's default. Personal
+# data: never commit one, wherever it lies.
+/backups/
+*.archive.gz
+*.archive.gz.partial
+
 *.log
 .DS_Store
 Thumbs.db

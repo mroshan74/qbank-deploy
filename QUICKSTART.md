@@ -55,33 +55,51 @@ Expect: `qbank-api`, `qbank-admin`, `qbank-learner`, `qbank-writer` and
 docker compose -f compose.prod.yml -p qbank ps
 ```
 
-Expect: `api` reaches `(healthy)`. Do not seed before it does.
+Expect: `api` reaches `(healthy)`.
 
 ---
 
 ## 3. Seed everything — one command
 
-System organization, superadmin, taxonomy, then the 163 bundled exam papers and
-their 14,868 questions. It runs inside the api image and talks to `api:5000` over
-the internal network, so **you never sign in or call the API yourself**.
+The seed files first, once per server: 19 files that are in neither git nor the
+image. With the four `R2_*` keys in `.env` the seed fetches them; without, copy the
+folder over. README, "The seed files".
 
 ```bash
+mkdir -p seed-data
+sudo chown 1000:1000 seed-data      # only if `id -u` is not 1000
+# without R2, from a machine that has them, before the chown:
+#   scp qbank-seed-data/*.json <account>@<vps>:/opt/qbank/seed-data/
+```
+
+Then the System organization, superadmin, taxonomy, and the 163 exam papers and
+their 14,858 questions. It runs inside the api image and writes straight to the
+database, so **you never sign in or call the API yourself**. It takes up to
+1.4 GB for about two minutes, so the api is stopped for it.
+
+```bash
+docker compose -f compose.prod.yml -p qbank stop api
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
+docker compose -f compose.prod.yml -p qbank start api
 ```
 
 Expect, on an empty database:
 
 ```
+[seed] Checking the seed files...
+19 seed files (273.1 MB): every one matches the list.
 [seed] Creating the System organization and superadmin (skipped if present)...
-[seed] Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
-[seed] Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
-[seed] Waiting for http://api:5000/api/readyz ...
-[seed] API is ready.
-[seed] Signed in as <SEED_SUPERADMIN_USERNAME>.
-[seed] Seeding the taxonomy from the bundled file...
-[seed] Taxonomy v1 is active: ...
-[seed] Check: papers to create 163, already present 0, questions to add 14868, to refresh 0, not in the files 0.
-[seed] Done. Papers created: 163, already present: 0, questions created: 14868, changed: 0, brought back: 0.
+Seeded the system organization (_id=6a71ad994b228f7bf76fb570).
+Seeded superadmin: _id=6a71ad994b228f7bf76fb569, ...
+[seed] Applying the bundled taxonomy (skipped if it is already the active one)...
+Taxonomy v1 (...) applied: 14 subjects, 69 topics, 623 subtopics.
+[seed] Seeding the content...
+[seed] Check: papers to create 163, already present 0, questions to add 14858, to refresh 0, not in the files 0.
+[seed] Left out: 75 questions whose papers are not in the paper file (3 papers).
+[seed] Done. Papers created: 163, already present: 0, questions created: 14858, changed: 0, brought back: 0.
+[seed] Question intelligence: ...                      (a few lines, one a file)
+[seed] Learning content v1: ...
+[seed] Finished in 103 s; peak memory 885 MiB.
 [seed] Sign in at https://<ADMIN_HOST> with "<SEED_SUPERADMIN_USERNAME>".
 ```
 
@@ -91,26 +109,32 @@ classifications in the admin app, a re-run puts the seed's classifications back
 over theirs (`changed` is no longer zero). Do not re-run it on a database where
 classification review has started.
 
-If the content step fails with `Seed classifications were rejected before any
-writes: Activate the matching bundled taxonomy...`, the database already has an
-older taxonomy. Run it once with `SEED_TAXONOMY_FORCE=1` (below). Nothing was
-written by the failed run.
-
 If it fails with `The seed files changed after the classification manifest was
 written (...)` or `The classification manifest predates the exam paper lock`,
-the image carries seed files whose manifest was not re-hashed. That is fixed in
-the API repo, not on the server: re-hash locally, commit, rebuild and deploy.
+the build's manifest was not re-hashed for the seed files it lists. That is fixed in
+the API repo, not on the server: re-hash locally (`pnpm run
+seed:rehash-manifest`), commit, rebuild and deploy.
+
+### Update the taxonomy, or go back to an older one
+
+The taxonomy comes from the API's code. Deploy the api whose
+`taxonomy-seed.json` you want, then apply it. It writes a new version only when
+the content differs from the active one, so running it twice is harmless.
+
+```bash
+docker compose -f compose.prod.yml -p qbank exec -T api node dist/scripts/apply-taxonomy.js
+```
+
+To go back, restore the older file in the API repo, deploy that build and run
+the same command: it adds a new version holding the old content. Steps and
+what to check: README, "Changing the taxonomy".
 
 ### The two overrides
 
-All three are one-off, passed inline. None belongs in `.env`.
+Both are one-off, passed inline, with the api stopped for them as above.
+Neither belongs in `.env`.
 
 ```bash
-# add a taxonomy version even though the database already has one
-# (also the fix for "Activate the matching bundled taxonomy")
-docker compose -f compose.prod.yml -p qbank --profile seed \
-  run --rm -e SEED_TAXONOMY_FORCE=1 seed
-
 # import content even though the check found questions the seed files do not list
 docker compose -f compose.prod.yml -p qbank --profile seed \
   run --rm -e SEED_FORCE=1 seed
@@ -123,7 +147,7 @@ docker compose -f compose.prod.yml -p qbank --profile seed \
 
 `SEED_FORCE` exists for one case only: you added questions deliberately and want
 to keep them. If you did not, the check is telling you the database predates
-`_id` matching and importing would insert a second copy of all 14,868 rows. Clear
+`_id` matching and importing would insert a second copy of every question. Clear
 the database and start from step 3 instead.
 
 ---
@@ -256,7 +280,7 @@ database:
 | Flag | Does |
 |---|---|
 | *(none)* | `down`, `pull`, `up -d`, then probe every nginx tier: `/api/readyz` through `web`, `learner` and `writer`, `/healthz` on `homepage` |
-| `--seed` | also runs the seed profile once the api is answering |
+| `--seed` | also runs the seed profile, with the api stopped for it and started again after |
 | `--no-down` | skip the stop; compose recreates only services whose image changed, so an unchanged frontend is not bounced |
 | `--tag <tag>` | use a pinned tag instead of `latest`, for all five services at once |
 | `--help` | the summary above |
@@ -291,11 +315,7 @@ Step 1 only has to be run **once**; after that `.env` already says `latest` and
 the loop is just steps 2 to 4. Re-stamping `BUILD_ID` each time is what signs out
 sessions minted by the previous build, which a pinned-tag deploy gets for free.
 
-Once the stack is up, re-run the seed if the database was cleared:
-
-```bash
-docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
-```
+Then, if the database was cleared, seed it: the three commands of section 3.
 
 > **Never add `-v` to that `down`.** It would delete the `ai_tagging_jobs`
 > volume, and OpenAI batch jobs run for minutes to 24 hours with their artefacts
@@ -337,6 +357,36 @@ Roll back:
 
 ---
 
+## Back up and restore the database
+
+One archive in `backups/` and in the bucket's `backup/db/`, the last 7 kept in each.
+It holds personal data: the bucket stays private. What it does and does not hold:
+README, "Back up the database".
+
+```bash
+cd /opt/qbank
+./scripts/backup-db.sh
+```
+
+Expect: `<n> documents in <n> collections`, the archive's name, `In the bucket`, `Done`.
+
+```bash
+# optional, nightly: crontab -e, then this line (21:15 UTC is 2:45 am in India)
+15 21 * * * cd /opt/qbank && ./scripts/backup-db.sh >> backups/backup.log 2>&1
+```
+
+Restore. It asks for the database's name, refuses one that is not empty, and deletes
+nothing. Read README, "Restore a backup", before pointing the app at an old one.
+
+```bash
+./scripts/restore-db.sh --list
+./scripts/restore-db.sh <archive> --into qbank_restored
+```
+
+Locally: the same two with `--local` (and `--no-upload` to keep a backup off R2).
+
+---
+
 ## The same thing locally
 
 The prod-parity stack, which brings its own MongoDB and needs no Traefik, DNS or
@@ -347,7 +397,7 @@ cd qbank-deploy
 cp -n .env.local.example .env.local                    # once: the local settings, survive every rebuild
 ./scripts/local.sh down -v                             # wipe the database
 ./scripts/local.sh up -d --build
-./scripts/local.sh --profile seed run --rm seed
+./scripts/local.sh --profile seed run --rm seed        # reads ../qbank-seed-data
 # → http://localhost:8080  (admin)
 # → http://localhost:8081  (learner)
 # → http://localhost:8082  (writer)
@@ -451,8 +501,12 @@ docker login ghcr.io                                                            
 #    proved through its own tier's nginx, the way a browser reaches it.
 #    The GHCR packages are private because the repos are; check once.
 
-# 7. Seed the empty database: section 3.
+# 7. Seed the empty database: section 3, the api stopped for it. The seed files
+#    must be in seed-data/ or in the server's bucket first.
+mkdir -p seed-data                                     # and the chown of section 3
+docker compose -f compose.prod.yml -p qbank stop api
 docker compose -f compose.prod.yml -p qbank --profile seed run --rm seed
+docker compose -f compose.prod.yml -p qbank start api
 
 # 8. Verify: section 4, plus
 curl -sI https://www.qfoundry.in/ | grep -i '^location'        # the apex
@@ -526,8 +580,8 @@ hostnames, so a server that kept its DNS names needs no change.
 |---|---|
 | `network traefik_proxy declared as external, but could not be found` | Step 1 was skipped |
 | `deploy.sh api` says `No running web container to probe through` | Informational. Nothing has deployed the admin yet, so the api is proved at its own port; the line disappears after the first `web` deploy |
-| Seed stops at `API did not become ready` | The api container is not up, or is unhealthy. `docker compose -f compose.prod.yml -p qbank logs api` |
-| Seed stops at `Login failed (401)` | `SEED_SUPERADMIN_USERNAME` / `SEED_SUPERADMIN_PASSWORD` in `.env` do not match the account already in the database |
+| Seed ends in `Killed` or `heap out of memory` | No room for it on the box. Nothing was written: stop the api, run it again, start the api (step 3) |
+| `The seed files in /seed-data are not right` | A file is not the one this build lists. Nothing was written: delete it and run again, or copy the right one (step 3) |
 | `Refusing to import: N questions ... are not in the seed files` | The database is not empty and predates `_id` matching. Clear it and re-run step 3 |
 | `unauthorized` / `denied` pulling an image | No GHCR login on this account, or a fine-grained PAT instead of a classic one with `read:packages` |
 | `manifest unknown` pulling `:latest` | That repo's workflow has never completed a build, so no `:latest` exists yet. Push once, or set that one tag back to a short SHA that does exist |
