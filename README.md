@@ -378,7 +378,7 @@ own: see [Changing the taxonomy](#changing-the-taxonomy).
 > question in the question seed (`questions.bulk.v4.json` from 2026-12-20 to 2026-12-27,
 > `v3` from 2026-11-27, `pscdatabuilder.questions.json` before) that carries
 > an AI classification carries one made against the bundled taxonomy
-> (`2026-12-27-v2.1` since classification v2, which keeps every id of
+> (`2026-12-27-v2.2` since classification v2, which keeps every id of
 > `2026-10-21-review-4`), pinned by `pscdatabuilder.classification-manifest.json`.
 > Since v4 a seed row may also carry none (78 questions, most of them ones the
 > PDF extractor brought in and the classifier has not filed) or a topic-only
