@@ -1,0 +1,23 @@
+# A second local stack beside the main one, for building batches and checking
+# them by hand (the workspace root's docs/roadmaps/institute-batches.md). Laid
+# over compose.local.yml by scripts/batches.sh, which is the way to run it: its
+# own project, containers, volumes, image tags and ports, and a copy of the main
+# stack's database. Nothing here reads .env.local, so this stack has no OpenAI
+# key, no Telegram bot, no SMS sender and no R2 bucket, and cannot spend, send
+# or store anything outside this machine.
+
+name: qbank-batches
+
+services:
+  mongo:
+    # !override, or compose would add this port to the main stack's 27018.
+    ports: !override
+      - "127.0.0.1:${BATCHES_MONGO_PORT:-27028}:27017"
+
+  api:
+    env_file: !reset []
+    environment:
+      CLIENT_URL: http://localhost:8090,http://localhost:8091,http://localhost:8092
+
+  seed:
+    env_file: !reset []

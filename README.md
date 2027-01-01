@@ -151,6 +151,7 @@ face and a fallback.
 | `.env.example` | The key schema `deploy.sh` validates the server's `.env` against, and the record of the production hostnames. Lists **every** variable the stack reads, the optional ones commented out with a note and their default (an uncommented key is required on a server) |
 | `.env.local.example` | The local stack's twin: the same keys in the same order, every one commented out with the local default. Copy to `.env.local` (git-ignored) for your own machine's settings |
 | `scripts/local.sh` | `docker compose -f compose.local.yml` with your `.env` and then `.env.local`, so the local stack's settings survive every rebuild with nothing exported |
+| `compose.batches.yml`, `scripts/batches.sh` | A second local stack beside the main one, for building batches: its own database, images, files and ports. See [A second stack for batches](#a-second-stack-for-batches) |
 | `scripts/check-env-examples.sh` | Fails when `.env.example` and `.env.local.example` name different keys, or the same ones in another order. Run it after changing either |
 | `scripts/check-hosts.sh` | Refuses a deploy whose hostnames differ from `.env.example`, whose `CLIENT_URL` misses an app origin, or whose names (plus `www.`) do not resolve to this server. Run by both deploy scripts before anything changes; safe to run by hand |
 | `scripts/setup-app.sh` | One-time application setup on an already-provisioned server. Checks its prerequisites; provisions nothing |
@@ -434,6 +435,35 @@ Other useful bits:
 MongoDB is published on **27018** (not 27017) so it never collides with a
 MongoDB you already run. It is a throwaway container: this stack never touches
 Atlas, so a demo cannot damage real data.
+
+### A second stack for batches
+
+The main local stack holds the PDF import review, so the work in the workspace's
+[institute-batches.md](../docs/roadmaps/institute-batches.md) is built and checked on a copy beside it.
+`scripts/batches.sh` lays `compose.batches.yml` over `compose.local.yml` and names the project
+`qbank-batches`, so containers, volumes and image tags (`:batches`) are its own.
+
+```bash
+./scripts/batches.sh copy-db                  # first: its empty database from the main one's, read only
+./scripts/batches.sh up -d --build            # build your working tree and start it
+./scripts/batches.sh up -d --build learner    # one service
+./scripts/batches.sh code                     # the last sign-in code a learner was sent
+./scripts/batches.sh down                     # stop, keep its data
+```
+
+→ http://localhost:8090 (admin), 8091 (learner), 8092 (writer), 8093 (homepage), and MongoDB on
+127.0.0.1:27028.
+
+- It reads neither `.env` nor `.env.local`. It has no OpenAI key, no Telegram bot, no ops bot and no
+  bucket, and it writes sign-in codes to its log instead of sending an SMS. Pictures kept in the
+  bucket do not show.
+- A setting of its own goes in `.env.batches`, which git ignores: a development bot's token for the
+  Telegram roadmaps, for example. Never the main stack's bot, since two programs reading one bot's
+  messages knock each other out.
+- `copy-db` fills an empty database only. To copy again, `./scripts/batches.sh down -v` first, which
+  wipes this stack's data and no other's.
+- **Both scripts build whatever the repos have checked out.** Before rebuilding the main stack, switch
+  them back to their trunks.
 
 ---
 
