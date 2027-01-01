@@ -19,5 +19,10 @@ services:
     environment:
       CLIENT_URL: http://localhost:8090,http://localhost:8091,http://localhost:8092
 
+  web:
+    build:
+      args:
+        VITE_LEARNER_URL: http://localhost:8091
+
   seed:
     env_file: !reset []

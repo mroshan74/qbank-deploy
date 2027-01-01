@@ -457,6 +457,9 @@ The main local stack holds the PDF import review, so the work in the workspace's
 - It reads neither `.env` nor `.env.local`. It has no OpenAI key, no Telegram bot, no ops bot and no
   bucket, and it writes sign-in codes to its log instead of sending an SMS. Pictures kept in the
   bucket do not show.
+- Its Studio is built with `VITE_LEARNER_URL=http://localhost:8091`, so the links it hands out (a shared
+  paper, an institute's page) open the learner app beside it. Everywhere else the admin's image keeps
+  production's address, its Dockerfile's default.
 - A setting of its own goes in `.env.batches`, which git ignores: a development bot's token for the
   Telegram roadmaps, for example. Never the main stack's bot, since two programs reading one bot's
   messages knock each other out.
