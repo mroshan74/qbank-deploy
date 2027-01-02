@@ -1,0 +1,73 @@
+# A test stack: a second copy of the apps on the production server, on a domain
+# of its own, for trying a build and its Telegram bot before production has it.
+# Laid over compose.prod.yml by scripts/test-stack.sh, which is the way to run
+# it (TEST-STACK.md, step by step).
+#
+# There may be several. Each has its own checkout and .env, and STACK_NAME there
+# goes into every name below, so no two meet; the hostnames come from the same
+# .env.
+#
+# Its network is its own on purpose. Every frontend's nginx calls the API by the
+# plain name `api`, so on production's traefik_proxy a visitor of the real site
+# could be answered by this stack's api, and the other way round. Traefik joins
+# this network instead; test-stack.sh connects it.
+name: qbank-${STACK_NAME:?STACK_NAME is not set in .env}
+
+services:
+  api:
+    container_name: qbank-${STACK_NAME}-api
+    # So that a test can never take the memory production runs on.
+    mem_limit: 700m
+
+  web:
+    container_name: qbank-${STACK_NAME}-admin
+    labels: !override
+      - "traefik.enable=true"
+      - "traefik.http.routers.${STACK_NAME}-studio.rule=Host(`${ADMIN_HOST}`)"
+      - "traefik.http.routers.${STACK_NAME}-studio.entrypoints=websecure"
+      - "traefik.http.routers.${STACK_NAME}-studio.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${STACK_NAME}-studio.loadbalancer.server.port=80"
+
+  learner:
+    container_name: qbank-${STACK_NAME}-learner
+    labels: !override
+      - "traefik.enable=true"
+      - "traefik.http.routers.${STACK_NAME}-prep.rule=Host(`${LEARNER_HOST}`)"
+      - "traefik.http.routers.${STACK_NAME}-prep.entrypoints=websecure"
+      - "traefik.http.routers.${STACK_NAME}-prep.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${STACK_NAME}-prep.loadbalancer.server.port=80"
+
+  writer:
+    container_name: qbank-${STACK_NAME}-writer
+    labels: !override
+      - "traefik.enable=true"
+      - "traefik.http.routers.${STACK_NAME}-writer.rule=Host(`${WRITER_HOST}`)"
+      - "traefik.http.routers.${STACK_NAME}-writer.entrypoints=websecure"
+      - "traefik.http.routers.${STACK_NAME}-writer.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${STACK_NAME}-writer.loadbalancer.server.port=80"
+
+  # Off: its links are fixed to qfoundry.in, so it shows nothing about a test.
+  homepage:
+    container_name: qbank-${STACK_NAME}-homepage
+    profiles: [homepage]
+    labels: !override
+      - "traefik.enable=false"
+
+volumes:
+  ai_tagging_jobs:
+    name: qbank-${STACK_NAME}-ai-tagging-jobs
+  telegram_emoji_cache:
+    name: qbank-${STACK_NAME}-telegram-emoji
+  telegram_avatar_cache:
+    name: qbank-${STACK_NAME}-telegram-avatars
+  pdf_import_jobs:
+    name: qbank-${STACK_NAME}-pdf-import
+  learning_content:
+    name: qbank-${STACK_NAME}-learning-content
+  paper_files:
+    name: qbank-${STACK_NAME}-paper-files
+
+networks:
+  traefik_proxy: !override
+    name: qbank-${STACK_NAME}
+    driver: bridge

@@ -152,6 +152,9 @@ face and a fallback.
 | `.env.local.example` | The local stack's twin: the same keys in the same order, every one commented out with the local default. Copy to `.env.local` (git-ignored) for your own machine's settings |
 | `scripts/local.sh` | `docker compose -f compose.local.yml` with your `.env` and then `.env.local`, so the local stack's settings survive every rebuild with nothing exported |
 | `compose.batches.yml`, `scripts/batches.sh` | A second local stack beside the main one, for building batches: its own database, images, files and ports. See [A second stack for batches](#a-second-stack-for-batches) |
+| `TEST-STACK.md` | Test stacks beside production, on a domain of their own: every step, in order |
+| `compose.test.yml`, `scripts/test-stack.sh` | What such a stack is, and the one way to run it. See [A test stack on the server](#a-test-stack-on-the-server) |
+| `scripts/test-images.sh` | Builds and pushes a test stack's images from a PC, tagged with the stack's name |
 | `scripts/check-env-examples.sh` | Fails when `.env.example` and `.env.local.example` name different keys, or the same ones in another order. Run it after changing either |
 | `scripts/check-hosts.sh` | Refuses a deploy whose hostnames differ from `.env.example`, whose `CLIENT_URL` misses an app origin, or whose names (plus `www.`) do not resolve to this server. Run by both deploy scripts before anything changes; safe to run by hand |
 | `scripts/setup-app.sh` | One-time application setup on an already-provisioned server. Checks its prerequisites; provisions nothing |
@@ -752,6 +755,28 @@ compose.prod.yml -p qbank ps` reports real status rather than just "Up":
 
 The api gets a 30s `start_period` for Nest boot plus the first Mongo
 connection; failures inside that window don't count against it.
+
+## A test stack on the server
+
+A second copy of Studio, the learner app and the writer app on the production server, on a domain of its
+own (`trynbuild.com` for the first), for trying a build and its Telegram bot before production has it.
+There may be several. **Every step, in order: [TEST-STACK.md](TEST-STACK.md).**
+
+`scripts/test-stack.sh` lays `compose.test.yml` over `compose.prod.yml`. `STACK_NAME` in the stack's own
+`.env` goes into every name, and the domain is set there too, so neither is written in a file here.
+
+| | Production | A test stack named `test` |
+|---|---|---|
+| Folder | `/opt/qbank` | `/opt/qbank-test` |
+| Containers, volumes | `qbank-*` | `qbank-test-*` |
+| Network | `traefik_proxy` | `qbank-test`, which Traefik joins |
+| Database | the one in its `.env` | `qbank-test`, on the same cluster |
+| Images | CI's | `scripts/test-images.sh` on a PC, tagged `:test` |
+
+**Never put one on `traefik_proxy`.** Every frontend calls its API by the plain name `api`, so on one
+network production's visitors could be answered by a test API. **Never run `deploy.sh`,
+`deploy-latest.sh` or `rollback.sh` in its folder:** they act on production's containers from any folder.
+`check-hosts.sh` stops them there, as long as that folder's `.env.example` is unchanged.
 
 ## Roll back
 

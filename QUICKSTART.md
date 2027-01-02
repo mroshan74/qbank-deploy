@@ -520,8 +520,8 @@ curl -s https://qfoundry.in/healthz                             # ok
 ./scripts/rollback.sh homepage <sha>   # once, to prove the path; it is a no-op redeploy
 
 # 9. Clean up what the old server left behind elsewhere: drop the `pscarchiver`
-#    database in Atlas, delete the old psc-archiver-* GHCR packages, and remove
-#    the trynbuild DNS records (the QA domain; no redirects).
+#    database in Atlas and delete the old psc-archiver-* GHCR packages. The
+#    trynbuild DNS records stay: they are a test stack's (TEST-STACK.md).
 ```
 
 ---
